@@ -223,7 +223,7 @@ def evaluate_all_signals(df_m5, df_m15, df_dxy_m5=None, df_dxy_m15=None):
         })
 
     # ─── استراتژی RANGE ───
-    if adx_ < 30:
+    if adx_ < 35:
         sell_setup = detect_double_top_sell(rsi_series_m5)
         if sell_setup:
             sl, tp, sd, td, rr = compute_sl_tp("SELL", price, atr_)
