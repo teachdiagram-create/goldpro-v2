@@ -69,7 +69,7 @@ TP_ICHI_MULT = 2.5   # TP: 2.5 برابر ATR
 #  Quality Filter
 # ==============================================================
 # ==== Signal filters ====
-ALLOWED_GRADES = ["A", "B", "C", "D"] 
+ALLOWED_GRADES = ["A", "B"] 
 
 # ==============================================================
 #  Risk Management
