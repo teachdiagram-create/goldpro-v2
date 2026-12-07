@@ -160,7 +160,7 @@ def evaluate_all_signals(df_m5, df_m15, df_dxy_m5=None, df_dxy_m15=None):
                 "sl": sl, "tp": tp, "sl_distance": round(sl_dist, 2), "tp_distance": round(tp_dist, 2), "rr": rr,
                 "strategy": "NY_BREAKOUT",
                 "quality": q,
-                "grade": q["grade"], # 🌟 اضافه شد
+                "grade": q["grade"],  # 🌟 اضافه شد
                 "reason": _build_reason(ny_signal, side, "NY_BREAKOUT"),
                 "valid": True,
             })
@@ -185,7 +185,7 @@ def evaluate_all_signals(df_m5, df_m15, df_dxy_m5=None, df_dxy_m15=None):
                         "sl": sl, "tp": tp, "sl_distance": round(sl_dist, 2), "tp_distance": round(tp_dist, 2), "rr": rr,
                         "strategy": "V6_STRUCTURE",
                         "quality": q,
-                        "grade": q["grade"], # 🌟 اضافه شد
+                        "grade": q["grade"],  # 🌟 اضافه شد
                         "reason": _build_reason(v6_signal, side, "V6_STRUCTURE"),
                         "valid": True,
                     })
@@ -205,7 +205,7 @@ def evaluate_all_signals(df_m5, df_m15, df_dxy_m5=None, df_dxy_m15=None):
                         "sl": sl, "tp": tp, "sl_distance": round(sl_dist, 2), "tp_distance": round(tp_dist, 2), "rr": rr,
                         "strategy": "V6_STRUCTURE",
                         "quality": q,
-                        "grade": q["grade"], # 🌟 اضافه شد
+                        "grade": q["grade"],  # 🌟 اضافه شد
                         "reason": _build_reason(v6_signal, side, "V6_STRUCTURE"),
                         "valid": True,
                     })
@@ -222,7 +222,7 @@ def evaluate_all_signals(df_m5, df_m15, df_dxy_m5=None, df_dxy_m15=None):
             "sl_distance": th_signal["sl_distance"], "tp_distance": th_signal["tp_distance"], "rr": th_signal["rr"],
             "strategy": "TREND_HUNTER",
             "quality": q,
-            "grade": q["grade"], # 🌟 اضافه شد
+            "grade": q["grade"],  # 🌟 اضافه شد
             "reason": _build_reason(th_signal, side, "TREND_HUNTER"),
             "valid": True,
         })
@@ -241,7 +241,7 @@ def evaluate_all_signals(df_m5, df_m15, df_dxy_m5=None, df_dxy_m15=None):
                     "sl": sl, "tp": tp, "sl_distance": sd, "tp_distance": td, "rr": rr,
                     "strategy": "RANGE",
                     "quality": q,
-                    "grade": q["grade"], # 🌟 اضافه شد
+                    "grade": q["grade"],  # 🌟 اضافه شد
                     "reason": _build_reason(sell_setup, "SELL", "RANGE"),
                     "valid": True,
                 })
@@ -258,7 +258,7 @@ def evaluate_all_signals(df_m5, df_m15, df_dxy_m5=None, df_dxy_m15=None):
                     "sl": sl, "tp": tp, "sl_distance": sd, "tp_distance": td, "rr": rr,
                     "strategy": "RANGE",
                     "quality": q,
-                    "grade": q["grade"], # 🌟 اضافه شد
+                    "grade": q["grade"],  # 🌟 اضافه شد
                     "reason": _build_reason(buy_setup, "BUY", "RANGE"),
                     "valid": True,
                 })
@@ -276,7 +276,7 @@ def evaluate_all_signals(df_m5, df_m15, df_dxy_m5=None, df_dxy_m15=None):
                 "sl": sl, "tp": tp, "sl_distance": sd, "tp_distance": td, "rr": rr,
                 "strategy": "TREND",
                 "quality": q,
-                "grade": q["grade"], # 🌟 اضافه شد
+                "grade": q["grade"],  # 🌟 اضافه شد
                 "reason": _build_reason(trend_signal, side, "TREND"),
                 "valid": True,
             })
