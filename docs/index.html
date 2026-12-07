@@ -277,11 +277,10 @@ function renderStats(history) {
   const container = document.getElementById("strategy-stats");
   if (container) container.innerHTML = stratHtml;
 
-  // 🌟 بخش جدید: محاسبه و نمایش تحلیل گریدها
   const grades = ["A", "B", "C", "D", "UNKNOWN"];
   let gradeHtml = `<table class="grade-analysis-table"><thead><tr><th>گرید</th><th>تعداد کل</th><th>برد (WIN)</th><th>باخت (LOSS)</th><th>در جریان</th><th>نرخ برد</th><th>سود کل</th></tr></thead><tbody>`;
   grades.forEach(g => {
-    const gTrades = history.filter(t => (t.quality && t.quality.grade === g) || (t.grade === g)); // سازگاری با کد قدیم و جدید
+    const gTrades = history.filter(t => (t.quality && t.quality.grade === g) || (t.grade === g));
     if (gTrades.length === 0) return;
     const gWins = gTrades.filter(t => t.result === "WIN").length;
     const gLosses = gTrades.filter(t => t.result === "LOSS").length;
@@ -304,7 +303,6 @@ function renderStats(history) {
   gradeHtml += `</tbody></table>`;
   const gradeContainer = document.getElementById("grade-analysis-wrap");
   if (gradeContainer) {
-    // اگر هیچ تریدی نبود، پیام خالی نشون بده
     if (history.length === 0 || gradeHtml.includes("<tbody></tbody>")) {
        gradeContainer.innerHTML = '<div class="empty">📭 هنوز داده‌ای برای تحلیل گرید ثبت نشده</div>';
     } else {
@@ -377,7 +375,6 @@ function showStrategyList(strategy) {
   const filtered = currentHistory.filter(t => (t.strategy || "RANGE") === strategy);
   const container = document.getElementById("list-modal-content");
   
-  // 🌟 محاسبه آمار گرید برای این استراتژی خاص
   const grades = ["A", "B", "C", "D", "UNKNOWN"];
   let gradeHtml = `<div style="margin-bottom: 20px;"><h4 style="color: #ffd700; margin-bottom: 10px;">📊 تحلیل گرید این استراتژی</h4><table class="grade-analysis-table"><thead><tr><th>گرید</th><th>تعداد کل</th><th>برد (WIN)</th><th>باخت (LOSS)</th><th>در جریان</th><th>نرخ برد</th><th>سود کل</th></tr></thead><tbody>`;
   let hasGradeData = false;
@@ -410,7 +407,6 @@ function showStrategyList(strategy) {
     gradeHtml = `<div class="empty" style="padding: 10px;">📭 داده‌ای برای تحلیل گرید این استراتژی وجود ندارد</div>`;
   }
 
-  // 🌟 ساخت لیست سیگنال‌ها (همون کد قبلی) + اضافه کردن جدول گرید بالای آن
   if (!filtered.length) {
     container.innerHTML = '<div class="empty">📭 سیگنالی یافت نشد</div>';
   } else {
@@ -427,12 +423,12 @@ function showStrategyList(strategy) {
     });
     listHtml += `</tbody></table>`;
     
-    // ترکیب جدول گرید و لیست سیگنال‌ها
     container.innerHTML = gradeHtml + `<h4 style="color: #ffd700; margin-bottom: 10px;">📋 لیست سیگنال‌ها</h4>` + listHtml;
   }
   
   document.getElementById("list-modal").classList.add("active");
 }
+
 function showOpenTrades() {
   document.getElementById("list-modal-title").textContent = `⏳ معاملات در جریان`;
   const filtered = currentHistory.filter(t => !t.result);
