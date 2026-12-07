@@ -126,7 +126,7 @@ def mark_sent(signal: dict, state: dict) -> dict:
         "timeframe": tf,
         "strategy": strategy,
         "quality": signal.get("quality"),
-        "grade": signal.get("grade", "UNKNOWN"),  # 🌟 اضافه شد
+        "grade": signal.get("grade", "UNKNOWN"),
         "entry": signal["entry"],
         "sl": signal.get("sl"),
         "tp": signal.get("tp"),
