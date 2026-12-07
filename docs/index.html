@@ -373,8 +373,64 @@ function closeModal(e) { if (!e || e.target.id === "modal" || e.target.classList
 function showStrategyList(strategy) {
   const names = { RANGE: "🔄 Range", TREND: "📈 Trend", CORRELATION: "📊 Correlation", ICHIMOKU: "☁️ Ichimoku", NY_BREAKOUT: "🗽 NY Breakout", V6_STRUCTURE: "🏗️ V6 Structure", TREND_HUNTER: "🎯 Trend Hunter" };
   document.getElementById("list-modal-title").textContent = `سیگنال‌های ${names[strategy] || strategy}`;
+  
   const filtered = currentHistory.filter(t => (t.strategy || "RANGE") === strategy);
-  renderListContent(filtered);
+  const container = document.getElementById("list-modal-content");
+  
+  // 🌟 محاسبه آمار گرید برای این استراتژی خاص
+  const grades = ["A", "B", "C", "D", "UNKNOWN"];
+  let gradeHtml = `<div style="margin-bottom: 20px;"><h4 style="color: #ffd700; margin-bottom: 10px;">📊 تحلیل گرید این استراتژی</h4><table class="grade-analysis-table"><thead><tr><th>گرید</th><th>تعداد کل</th><th>برد (WIN)</th><th>باخت (LOSS)</th><th>در جریان</th><th>نرخ برد</th><th>سود کل</th></tr></thead><tbody>`;
+  let hasGradeData = false;
+  
+  grades.forEach(g => {
+    const gTrades = filtered.filter(t => (t.quality && t.quality.grade === g) || (t.grade === g));
+    if (gTrades.length === 0) return;
+    hasGradeData = true;
+    const gWins = gTrades.filter(t => t.result === "WIN").length;
+    const gLosses = gTrades.filter(t => t.result === "LOSS").length;
+    const gOpens = gTrades.filter(t => !t.result).length;
+    const gClosed = gWins + gLosses;
+    const gWr = gClosed > 0 ? round2(gWins / gClosed * 100) : 0;
+    const gPnl = round2(gTrades.reduce((sum, t) => sum + (t.pnl || 0), 0));
+    const gWrColor = gWr >= 50 ? "color:#4ade80;" : "color:#f87171;";
+    const gPnlColor = gPnl >= 0 ? "color:#4ade80;" : "color:#f87171;";
+    gradeHtml += `<tr>
+      <td class="grade-col"><span class="badge grade-${g}">${g}</span></td>
+      <td>${gTrades.length}</td>
+      <td class="win-col">${gWins}</td>
+      <td class="loss-col">${gLosses}</td>
+      <td>${gOpens}</td>
+      <td class="wr-col" style="${gWrColor}">${gWr}%</td>
+      <td style="${gPnlColor}">${gPnl >= 0 ? '+' : ''}${gPnl}</td>
+    </tr>`;
+  });
+  gradeHtml += `</tbody></table></div>`;
+  
+  if (!hasGradeData) {
+    gradeHtml = `<div class="empty" style="padding: 10px;">📭 داده‌ای برای تحلیل گرید این استراتژی وجود ندارد</div>`;
+  }
+
+  // 🌟 ساخت لیست سیگنال‌ها (همون کد قبلی) + اضافه کردن جدول گرید بالای آن
+  if (!filtered.length) {
+    container.innerHTML = '<div class="empty">📭 سیگنالی یافت نشد</div>';
+  } else {
+    let listHtml = `<table style="width:100%;"><thead><tr><th>زمان</th><th>استراتژی</th><th>نوع</th><th>نتیجه</th><th>ورود</th></tr></thead><tbody>`;
+    filtered.forEach((t, i) => {
+      let strategyHtml = '<span class="badge range">🔄</span>';
+      if (strategy === "TREND") strategyHtml = '<span class="badge trend">📈</span>';
+      if (strategy === "CORRELATION") strategyHtml = '<span class="badge correlation">📊</span>';
+      if (strategy === "ICHIMOKU") strategyHtml = '<span class="badge ichimoku">☁️</span>';
+      if (strategy === "NY_BREAKOUT") strategyHtml = '<span class="badge ny-breakout">🗽</span>';
+      if (strategy === "V6_STRUCTURE") strategyHtml = '<span class="badge v6-structure">🏗️</span>';
+      if (strategy === "TREND_HUNTER") strategyHtml = '<span class="badge trend-hunter">🎯</span>';
+      listHtml += `<tr onclick="showDetailsFromList(${currentHistory.indexOf(t)})"><td>${formatTime(t.sent_at)}</td><td>${strategyHtml}</td><td><span class="badge ${t.side === 'BUY' ? 'buy' : 'sell'}">${t.side}</span></td><td>${getResultBadge(t.result)}</td><td>${t.entry || '—'}</td></tr>`;
+    });
+    listHtml += `</tbody></table>`;
+    
+    // ترکیب جدول گرید و لیست سیگنال‌ها
+    container.innerHTML = gradeHtml + `<h4 style="color: #ffd700; margin-bottom: 10px;">📋 لیست سیگنال‌ها</h4>` + listHtml;
+  }
+  
   document.getElementById("list-modal").classList.add("active");
 }
 function showOpenTrades() {
