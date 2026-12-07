@@ -3,7 +3,7 @@ from datetime import datetime, timezone, timedelta
 from src.config import (
     compute_sl_tp, SL_CORR_MULT, TP_CORR_MULT, MAX_SL_USD,
     SL_ICHI_MULT, TP_ICHI_MULT, MIN_SL_USD, MIN_TP_USD,
-    ALLOWED_GRADES  # 🌟 اضافه شد
+    ALLOWED_GRADES
 )
 from src.strategy import (
     detect_double_top_sell,
@@ -11,13 +11,11 @@ from src.strategy import (
     detect_trend_signal,
     check_divergence,
 )
-# 🚨 Correlation حذف شد
-# from src.strategy_correlation import (...)
-# 🚨 Ichimoku حذف شد
-# from src.strategy_ichimoku import detect_ichimoku_signal
 from src.strategy_ny_breakout import detect_ny_breakout_signal
 from src.strategy_v6 import detect_v6_signal
 from src.strategy_trend_hunter import detect_trend_hunter_signal
+from src.strategy_liquidity_sweep import detect_liquidity_sweep_signal
+from src.strategy_momentum import detect_momentum_signal
 
 
 def _is_market_closed_or_opening(dt_str: str) -> bool:
@@ -64,7 +62,7 @@ def _compute_quality(adx_val: float, atr_val: float, rsi_val: float,
         if strategy == "RANGE":
             if side == "SELL" and rsi_val <= 65: score += 10; flags.append("RSI تأیید می‌کند")
             elif side == "BUY" and rsi_val >= 35: score += 10; flags.append("RSI تأیید می‌کند")
-        elif strategy in ("TREND", "NY_BREAKOUT", "V6_STRUCTURE", "TREND_HUNTER"):
+        elif strategy in ("TREND", "NY_BREAKOUT", "V6_STRUCTURE", "TREND_HUNTER", "LIQ_SWEEP", "MOMENTUM"):
             if side == "BUY" and 40 <= rsi_val <= 70: score += 10; flags.append("RSI در محدوده")
             elif side == "SELL" and 30 <= rsi_val <= 60: score += 10; flags.append("RSI در محدوده")
 
@@ -94,6 +92,10 @@ def _build_reason(setup: dict, side: str, strategy: str) -> str:
         return f"V6 Structure {side}: Trend {setup.get('structure_trend')}"
     elif strategy == "TREND_HUNTER":
         return f"Trend Hunter {side}: Strong trend + Pullback"
+    elif strategy == "LIQ_SWEEP":
+        return f"Liquidity Sweep {side}: Session boundary + RSI divergence"
+    elif strategy == "MOMENTUM":
+        return f"Momentum {side}: EMA Cross + ATR filter"
     return f"{side} signal"
 
 
@@ -160,7 +162,7 @@ def evaluate_all_signals(df_m5, df_m15, df_dxy_m5=None, df_dxy_m15=None):
                 "sl": sl, "tp": tp, "sl_distance": round(sl_dist, 2), "tp_distance": round(tp_dist, 2), "rr": rr,
                 "strategy": "NY_BREAKOUT",
                 "quality": q,
-                "grade": q["grade"],  # 🌟 اضافه شد
+                "grade": q["grade"],
                 "reason": _build_reason(ny_signal, side, "NY_BREAKOUT"),
                 "valid": True,
             })
@@ -185,7 +187,7 @@ def evaluate_all_signals(df_m5, df_m15, df_dxy_m5=None, df_dxy_m15=None):
                         "sl": sl, "tp": tp, "sl_distance": round(sl_dist, 2), "tp_distance": round(tp_dist, 2), "rr": rr,
                         "strategy": "V6_STRUCTURE",
                         "quality": q,
-                        "grade": q["grade"],  # 🌟 اضافه شد
+                        "grade": q["grade"],
                         "reason": _build_reason(v6_signal, side, "V6_STRUCTURE"),
                         "valid": True,
                     })
@@ -205,7 +207,7 @@ def evaluate_all_signals(df_m5, df_m15, df_dxy_m5=None, df_dxy_m15=None):
                         "sl": sl, "tp": tp, "sl_distance": round(sl_dist, 2), "tp_distance": round(tp_dist, 2), "rr": rr,
                         "strategy": "V6_STRUCTURE",
                         "quality": q,
-                        "grade": q["grade"],  # 🌟 اضافه شد
+                        "grade": q["grade"],
                         "reason": _build_reason(v6_signal, side, "V6_STRUCTURE"),
                         "valid": True,
                     })
@@ -222,8 +224,42 @@ def evaluate_all_signals(df_m5, df_m15, df_dxy_m5=None, df_dxy_m15=None):
             "sl_distance": th_signal["sl_distance"], "tp_distance": th_signal["tp_distance"], "rr": th_signal["rr"],
             "strategy": "TREND_HUNTER",
             "quality": q,
-            "grade": q["grade"],  # 🌟 اضافه شد
+            "grade": q["grade"],
             "reason": _build_reason(th_signal, side, "TREND_HUNTER"),
+            "valid": True,
+        })
+
+    # ─── استراتژی LIQUIDITY SWEEP ───
+    liq_signal = detect_liquidity_sweep_signal(df_m5, df_m15)
+    if liq_signal:
+        side = liq_signal["direction"]
+        q = _compute_quality(adx_, atr_, rsi_, side, "LIQ_SWEEP")
+        all_signals.append({
+            **base, "signal_id": _make_signal_id("LIQ", timestamp_id, side),
+            "side": side, "entry": round(price, 2),
+            "sl": liq_signal["sl"], "tp": liq_signal["tp"], 
+            "sl_distance": liq_signal["sl_distance"], "tp_distance": liq_signal["tp_distance"], "rr": liq_signal["rr"],
+            "strategy": "LIQ_SWEEP",
+            "quality": q,
+            "grade": q["grade"],
+            "reason": _build_reason(liq_signal, side, "LIQ_SWEEP"),
+            "valid": True,
+        })
+
+    # ─── استراتژی MOMENTUM ───
+    mom_signal = detect_momentum_signal(df_m5, df_m15)
+    if mom_signal:
+        side = mom_signal["direction"]
+        q = _compute_quality(adx_, atr_, rsi_, side, "MOMENTUM")
+        all_signals.append({
+            **base, "signal_id": _make_signal_id("MOM", timestamp_id, side),
+            "side": side, "entry": round(price, 2),
+            "sl": mom_signal["sl"], "tp": mom_signal["tp"], 
+            "sl_distance": mom_signal["sl_distance"], "tp_distance": mom_signal["tp_distance"], "rr": mom_signal["rr"],
+            "strategy": "MOMENTUM",
+            "quality": q,
+            "grade": q["grade"],
+            "reason": _build_reason(mom_signal, side, "MOMENTUM"),
             "valid": True,
         })
 
@@ -241,7 +277,7 @@ def evaluate_all_signals(df_m5, df_m15, df_dxy_m5=None, df_dxy_m15=None):
                     "sl": sl, "tp": tp, "sl_distance": sd, "tp_distance": td, "rr": rr,
                     "strategy": "RANGE",
                     "quality": q,
-                    "grade": q["grade"],  # 🌟 اضافه شد
+                    "grade": q["grade"],
                     "reason": _build_reason(sell_setup, "SELL", "RANGE"),
                     "valid": True,
                 })
@@ -258,7 +294,7 @@ def evaluate_all_signals(df_m5, df_m15, df_dxy_m5=None, df_dxy_m15=None):
                     "sl": sl, "tp": tp, "sl_distance": sd, "tp_distance": td, "rr": rr,
                     "strategy": "RANGE",
                     "quality": q,
-                    "grade": q["grade"],  # 🌟 اضافه شد
+                    "grade": q["grade"],
                     "reason": _build_reason(buy_setup, "BUY", "RANGE"),
                     "valid": True,
                 })
@@ -276,7 +312,7 @@ def evaluate_all_signals(df_m5, df_m15, df_dxy_m5=None, df_dxy_m15=None):
                 "sl": sl, "tp": tp, "sl_distance": sd, "tp_distance": td, "rr": rr,
                 "strategy": "TREND",
                 "quality": q,
-                "grade": q["grade"],  # 🌟 اضافه شد
+                "grade": q["grade"],
                 "reason": _build_reason(trend_signal, side, "TREND"),
                 "valid": True,
             })
