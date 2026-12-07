@@ -2,7 +2,8 @@ from datetime import datetime, timezone, timedelta
 
 from src.config import (
     compute_sl_tp, SL_CORR_MULT, TP_CORR_MULT, MAX_SL_USD,
-    SL_ICHI_MULT, TP_ICHI_MULT, MIN_SL_USD, MIN_TP_USD
+    SL_ICHI_MULT, TP_ICHI_MULT, MIN_SL_USD, MIN_TP_USD,
+    ALLOWED_GRADES  # 🌟 اضافه شد
 )
 from src.strategy import (
     detect_double_top_sell,
@@ -113,7 +114,7 @@ def evaluate_all_signals(df_m5, df_m15, df_dxy_m5=None, df_dxy_m15=None):
         dt_obj = dt_raw
     if dt_obj.tzinfo is None:
         dt_obj = dt_obj.replace(tzinfo=timezone.utc)
-    
+
     closed_time = dt_obj + timedelta(minutes=5)
     dt_str = closed_time.isoformat()
 
@@ -133,7 +134,7 @@ def evaluate_all_signals(df_m5, df_m15, df_dxy_m5=None, df_dxy_m15=None):
 
     all_signals = []
 
-    # ─── استراتژی NY ORB BREAKOUT (فعلاً نگه داشته می‌شود) ───
+    # ─── استراتژی NY ORB BREAKOUT ───
     ny_signal = detect_ny_breakout_signal(df_m5)
     if ny_signal:
         side = ny_signal["direction"]
@@ -149,7 +150,7 @@ def evaluate_all_signals(df_m5, df_m15, df_dxy_m5=None, df_dxy_m15=None):
             tp_dist = sl_dist * 2.5
             tp = round(price - tp_dist, 2)
             sl = round(sl_price, 2)
-        
+
         if 1.0 <= sl_dist <= 10.0:
             rr = round(tp_dist / sl_dist, 2) if sl_dist > 0 else 0
             q = _compute_quality(adx_, atr_, rsi_, side, "NY_BREAKOUT")
@@ -159,6 +160,7 @@ def evaluate_all_signals(df_m5, df_m15, df_dxy_m5=None, df_dxy_m15=None):
                 "sl": sl, "tp": tp, "sl_distance": round(sl_dist, 2), "tp_distance": round(tp_dist, 2), "rr": rr,
                 "strategy": "NY_BREAKOUT",
                 "quality": q,
+                "grade": q["grade"], # 🌟 اضافه شد
                 "reason": _build_reason(ny_signal, side, "NY_BREAKOUT"),
                 "valid": True,
             })
@@ -183,6 +185,7 @@ def evaluate_all_signals(df_m5, df_m15, df_dxy_m5=None, df_dxy_m15=None):
                         "sl": sl, "tp": tp, "sl_distance": round(sl_dist, 2), "tp_distance": round(tp_dist, 2), "rr": rr,
                         "strategy": "V6_STRUCTURE",
                         "quality": q,
+                        "grade": q["grade"], # 🌟 اضافه شد
                         "reason": _build_reason(v6_signal, side, "V6_STRUCTURE"),
                         "valid": True,
                     })
@@ -202,6 +205,7 @@ def evaluate_all_signals(df_m5, df_m15, df_dxy_m5=None, df_dxy_m15=None):
                         "sl": sl, "tp": tp, "sl_distance": round(sl_dist, 2), "tp_distance": round(tp_dist, 2), "rr": rr,
                         "strategy": "V6_STRUCTURE",
                         "quality": q,
+                        "grade": q["grade"], # 🌟 اضافه شد
                         "reason": _build_reason(v6_signal, side, "V6_STRUCTURE"),
                         "valid": True,
                     })
@@ -218,6 +222,7 @@ def evaluate_all_signals(df_m5, df_m15, df_dxy_m5=None, df_dxy_m15=None):
             "sl_distance": th_signal["sl_distance"], "tp_distance": th_signal["tp_distance"], "rr": th_signal["rr"],
             "strategy": "TREND_HUNTER",
             "quality": q,
+            "grade": q["grade"], # 🌟 اضافه شد
             "reason": _build_reason(th_signal, side, "TREND_HUNTER"),
             "valid": True,
         })
@@ -236,6 +241,7 @@ def evaluate_all_signals(df_m5, df_m15, df_dxy_m5=None, df_dxy_m15=None):
                     "sl": sl, "tp": tp, "sl_distance": sd, "tp_distance": td, "rr": rr,
                     "strategy": "RANGE",
                     "quality": q,
+                    "grade": q["grade"], # 🌟 اضافه شد
                     "reason": _build_reason(sell_setup, "SELL", "RANGE"),
                     "valid": True,
                 })
@@ -252,6 +258,7 @@ def evaluate_all_signals(df_m5, df_m15, df_dxy_m5=None, df_dxy_m15=None):
                     "sl": sl, "tp": tp, "sl_distance": sd, "tp_distance": td, "rr": rr,
                     "strategy": "RANGE",
                     "quality": q,
+                    "grade": q["grade"], # 🌟 اضافه شد
                     "reason": _build_reason(buy_setup, "BUY", "RANGE"),
                     "valid": True,
                 })
@@ -269,10 +276,17 @@ def evaluate_all_signals(df_m5, df_m15, df_dxy_m5=None, df_dxy_m15=None):
                 "sl": sl, "tp": tp, "sl_distance": sd, "tp_distance": td, "rr": rr,
                 "strategy": "TREND",
                 "quality": q,
+                "grade": q["grade"], # 🌟 اضافه شد
                 "reason": _build_reason(trend_signal, side, "TREND"),
                 "valid": True,
             })
 
-    # 🚨 استراتژی‌های ICHIMOKU و CORRELATION به طور کامل حذف شدند
+    # 🚨 فیلتر کردن بر اساس ALLOWED_GRADES
+    filtered_signals = [s for s in all_signals if s.get("grade") in ALLOWED_GRADES]
+    
+    # لاگ کردن سیگنال‌های حذف شده برای تحلیل
+    for s in all_signals:
+        if s.get("grade") not in ALLOWED_GRADES:
+            print(f"🚫 سیگنال {s['strategy']} با گرید {s.get('grade')} فیلتر شد (مجاز نیست).")
 
-    return all_signals
+    return filtered_signals
