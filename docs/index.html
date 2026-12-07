@@ -375,8 +375,9 @@ function showStrategyList(strategy) {
   const filtered = currentHistory.filter(t => (t.strategy || "RANGE") === strategy);
   const container = document.getElementById("list-modal-content");
   
+  // 🌟 محاسبه و ساخت جدول گرید برای این استراتژی
   const grades = ["A", "B", "C", "D", "UNKNOWN"];
-  let gradeHtml = `<div style="margin-bottom: 20px;"><h4 style="color: #ffd700; margin-bottom: 10px;">📊 تحلیل گرید این استراتژی</h4><table class="grade-analysis-table"><thead><tr><th>گرید</th><th>تعداد کل</th><th>برد (WIN)</th><th>باخت (LOSS)</th><th>در جریان</th><th>نرخ برد</th><th>سود کل</th></tr></thead><tbody>`;
+  let gradeHtml = `<div style="margin-bottom: 20px;"><h4 style="color: #ffd700; margin-bottom: 10px; text-align: right;">📊 تحلیل گرید این استراتژی</h4><table class="grade-analysis-table"><thead><tr><th>گرید</th><th>تعداد کل</th><th>برد (WIN)</th><th>باخت (LOSS)</th><th>در جریان</th><th>نرخ برد</th><th>سود کل</th></tr></thead><tbody>`;
   let hasGradeData = false;
   
   grades.forEach(g => {
@@ -407,10 +408,12 @@ function showStrategyList(strategy) {
     gradeHtml = `<div class="empty" style="padding: 10px;">📭 داده‌ای برای تحلیل گرید این استراتژی وجود ندارد</div>`;
   }
 
+  // 🌟 ساخت لیست سیگنال‌ها
+  let listHtml = "";
   if (!filtered.length) {
-    container.innerHTML = '<div class="empty">📭 سیگنالی یافت نشد</div>';
+    listHtml = '<div class="empty">📭 سیگنالی یافت نشد</div>';
   } else {
-    let listHtml = `<table style="width:100%;"><thead><tr><th>زمان</th><th>استراتژی</th><th>نوع</th><th>نتیجه</th><th>ورود</th></tr></thead><tbody>`;
+    listHtml = `<table style="width:100%;"><thead><tr><th>زمان</th><th>استراتژی</th><th>نوع</th><th>نتیجه</th><th>ورود</th></tr></thead><tbody>`;
     filtered.forEach((t, i) => {
       let strategyHtml = '<span class="badge range">🔄</span>';
       if (strategy === "TREND") strategyHtml = '<span class="badge trend">📈</span>';
@@ -422,13 +425,13 @@ function showStrategyList(strategy) {
       listHtml += `<tr onclick="showDetailsFromList(${currentHistory.indexOf(t)})"><td>${formatTime(t.sent_at)}</td><td>${strategyHtml}</td><td><span class="badge ${t.side === 'BUY' ? 'buy' : 'sell'}">${t.side}</span></td><td>${getResultBadge(t.result)}</td><td>${t.entry || '—'}</td></tr>`;
     });
     listHtml += `</tbody></table>`;
-    
-    container.innerHTML = gradeHtml + `<h4 style="color: #ffd700; margin-bottom: 10px;">📋 لیست سیگنال‌ها</h4>` + listHtml;
   }
+  
+  // 🌟 ترکیب جدول گرید و لیست سیگنال‌ها در مدال
+  container.innerHTML = gradeHtml + `<h4 style="color: #ffd700; margin-bottom: 10px;">📋 لیست سیگنال‌ها</h4>` + listHtml;
   
   document.getElementById("list-modal").classList.add("active");
 }
-
 function showOpenTrades() {
   document.getElementById("list-modal-title").textContent = `⏳ معاملات در جریان`;
   const filtered = currentHistory.filter(t => !t.result);
