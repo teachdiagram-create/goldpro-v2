@@ -47,7 +47,7 @@ def load_state() -> dict:
         state.setdefault("history", [])
         state.setdefault("last_notified", "1970-01-01")
         state.setdefault("last_win_notified", "1970-01-01")
-        
+
         return state
 
     except Exception as e:
@@ -90,13 +90,13 @@ def should_send(signal: dict, state: dict) -> bool:
     signal_id = signal.get("signal_id")
     if not signal_id:
         return False
-    
+
     history = state.get("history", [])
     for t in history:
         if t.get("signal_id") == signal_id:
             print(f"⏸ Signal {signal_id} already sent before, skipping")
             return False
-    
+
     return True
 
 
@@ -126,6 +126,7 @@ def mark_sent(signal: dict, state: dict) -> dict:
         "timeframe": tf,
         "strategy": strategy,
         "quality": signal.get("quality"),
+        "grade": signal.get("grade", "UNKNOWN"),  # 🌟 اضافه شد
         "entry": signal["entry"],
         "sl": signal.get("sl"),
         "tp": signal.get("tp"),
@@ -146,10 +147,10 @@ def mark_sent(signal: dict, state: dict) -> dict:
     }
 
     state["history"].insert(0, new_trade)
-    
+
     open_trades = [t for t in state["history"] if t.get("result") is None]
     closed_trades = [t for t in state["history"] if t.get("result") is not None]
-    
+
     state["history"] = open_trades + closed_trades[:MAX_HISTORY]
 
     cutoff = datetime.utcnow() - timedelta(hours=24)
