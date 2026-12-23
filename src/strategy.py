@@ -3,16 +3,17 @@ import pandas as pd
 
 
 # ══════════════════════════════════════════════════════════════
-#  STRATEGY 1: RANGE (RSI Double Top/Bottom)
+#  STRATEGY 1: RANGE (RSI Double Top/Bottom + Price Confirmation)
 # ══════════════════════════════════════════════════════════════
 def detect_double_top_sell(
     rsi: pd.Series,
+    df: pd.DataFrame = None,
     lookback: int = 50,
     threshold: float = 70.0,
-    max_bars_since_peak: int = 2,
-    min_decline: float = 1.0,
+    max_bars_since_peak: int = 4,
+    min_decline: float = 2.0,
 ):
-    """تشخیص الگوی دابل تاپ در RSI برای سیگنال SELL"""
+    """تشخیص الگوی دابل تاپ در RSI برای سیگنال SELL + تأیید قیمت"""
     r = rsi.tail(lookback).to_numpy()
     n = len(r)
     if n < 15:
@@ -52,6 +53,16 @@ def detect_double_top_sell(
     if peak_value - current < min_decline:
         return None
 
+    # تأیید قیمت: نزدیک سقف ۵۰ کندل اخیر
+    if df is not None and len(df) >= lookback:
+        closes = df["close"].tail(lookback)
+        recent_max = float(closes.max())
+        recent_min = float(closes.min())
+        price = float(df["close"].iloc[-1])
+        span = recent_max - recent_min
+        if span > 0 and (recent_max - price) / span > 0.4:
+            return None
+
     return {
         "pattern": "double_top",
         "strategy": "RANGE",
@@ -64,12 +75,13 @@ def detect_double_top_sell(
 
 def detect_double_bottom_buy(
     rsi: pd.Series,
+    df: pd.DataFrame = None,
     lookback: int = 50,
     threshold: float = 30.0,
-    max_bars_since_trough: int = 2,
-    min_rise: float = 1.0,
+    max_bars_since_trough: int = 4,
+    min_rise: float = 2.0,
 ):
-    """تشخیص الگوی دابل باتم در RSI برای سیگنال BUY"""
+    """تشخیص الگوی دابل باتم در RSI برای سیگنال BUY + تأیید قیمت"""
     r = rsi.tail(lookback).to_numpy()
     n = len(r)
     if n < 15:
@@ -109,6 +121,16 @@ def detect_double_bottom_buy(
     if current - trough_value < min_rise:
         return None
 
+    # تأیید قیمت: نزدیک کف ۵۰ کندل اخیر
+    if df is not None and len(df) >= lookback:
+        closes = df["close"].tail(lookback)
+        recent_max = float(closes.max())
+        recent_min = float(closes.min())
+        price = float(df["close"].iloc[-1])
+        span = recent_max - recent_min
+        if span > 0 and (price - recent_min) / span > 0.4:
+            return None
+
     return {
         "pattern": "double_bottom",
         "strategy": "RANGE",
@@ -120,19 +142,22 @@ def detect_double_bottom_buy(
 
 
 # ══════════════════════════════════════════════════════════════
-#  STRATEGY 2: TREND (EMA Cross + MACD)
+#  STRATEGY 2: TREND (EMA Cross + MACD + Slope + Candle + M15)
 # ══════════════════════════════════════════════════════════════
-def detect_trend_signal(df: pd.DataFrame):
+def detect_trend_signal(df: pd.DataFrame, df_m15: pd.DataFrame = None):
     """
-    استراتژی روندی:
-    - SELL: EMA_fast از بالا به پایین EMA_slow + MACD < Signal
-    - BUY:  EMA_fast از پایین به بالا EMA_slow + MACD > Signal
+    استراتژی روندی (بهبود یافته):
+    - کراس EMA + MACD در جهت
+    - تأیید شیب EMA (۲ کندل اخیر)
+    - تأیید بدنه کندل > 0.4 ATR
+    - هم‌جهتی با M15 (اختیاری)
     """
     if len(df) < 55:
         return None
 
     last = df.iloc[-1]
     prev = df.iloc[-2]
+    prev2 = df.iloc[-3]
 
     cross_up = (prev["ema_fast"] <= prev["ema_slow"]) and (last["ema_fast"] > last["ema_slow"])
     cross_down = (prev["ema_fast"] >= prev["ema_slow"]) and (last["ema_fast"] < last["ema_slow"])
@@ -140,7 +165,26 @@ def detect_trend_signal(df: pd.DataFrame):
     if not (cross_up or cross_down):
         return None
 
-    if cross_up and last["macd"] > last["macd_signal"]:
+    # تأیید شیب EMA_fast
+    slope_up = (last["ema_fast"] > prev["ema_fast"]) and (prev["ema_fast"] > prev2["ema_fast"])
+    slope_down = (last["ema_fast"] < prev["ema_fast"]) and (prev["ema_fast"] < prev2["ema_fast"])
+
+    # تأیید بدنه کندل
+    body = abs(float(last["close"]) - float(last["open"]))
+    atr_ = float(last["atr"]) if "atr" in last else 0.0
+    body_ok = (body > 0.4 * atr_) if atr_ > 0 else True
+
+    # هم‌جهتی با M15
+    m15_bullish = True
+    m15_bearish = True
+    if df_m15 is not None and len(df_m15) >= 200:
+        from src.indicators import ema
+        ema200_m15 = float(ema(df_m15["close"], 200).iloc[-1])
+        price_m15 = float(df_m15["close"].iloc[-1])
+        m15_bullish = price_m15 > ema200_m15
+        m15_bearish = price_m15 < ema200_m15
+
+    if cross_up and slope_up and body_ok and m15_bullish and last["macd"] > last["macd_signal"]:
         return {
             "pattern": "trend_ema_cross",
             "strategy": "TREND",
@@ -150,7 +194,7 @@ def detect_trend_signal(df: pd.DataFrame):
             "macd_hist": round(float(last["macd_hist"]), 2),
         }
 
-    if cross_down and last["macd"] < last["macd_signal"]:
+    if cross_down and slope_down and body_ok and m15_bearish and last["macd"] < last["macd_signal"]:
         return {
             "pattern": "trend_ema_cross",
             "strategy": "TREND",
@@ -164,37 +208,43 @@ def detect_trend_signal(df: pd.DataFrame):
 
 
 # ══════════════════════════════════════════════════════════════
-#  DIVERGENCE FILTER (فیلتر واگرایی)
+#  DIVERGENCE FILTER (بهبود یافته)
 # ══════════════════════════════════════════════════════════════
 def check_divergence(df: pd.DataFrame, side: str) -> bool:
     """
-    چک کردن واگرایی بین قیمت و RSI.
-    - side == "SELL": واگرایی نزولی (RSI سقف بالاتر، قیمت سقف پایین‌تر)
-    - side == "BUY": واگرایی صعودی (RSI کف پایین‌تر، قیمت کف بالاتر)
+    چک کردن واگرایی بین قیمت و RSI در یک پنجره پویا (۳۰ کندل اخیر).
+    - side == "SELL": واگرایی نزولی
+    - side == "BUY": واگرایی صعودی
     """
-    if len(df) < 20:
+    if len(df) < 30:
         return False
 
-    recent = df.tail(20)
-    rsi = recent["rsi"]
-    close = recent["close"]
+    recent = df.tail(30)
+    rsi = recent["rsi"].to_numpy()
+    close = recent["close"].to_numpy()
+
+    half = len(recent) // 2
+    first_rsi = rsi[:half]
+    first_close = close[:half]
+    last_rsi = rsi[half:]
+    last_close = close[half:]
 
     if side == "SELL":
-        last_rsi = float(rsi.iloc[-1])
-        prev_rsi = float(rsi.iloc[-10:-5].max())
-        last_close = float(close.iloc[-1])
-        prev_close = float(close.iloc[-10:-5].max())
-        
-        if last_rsi > prev_rsi and last_close < prev_close:
+        prev_high_rsi = float(np.max(first_rsi))
+        prev_high_close = float(np.max(first_close))
+        cur_high_rsi = float(np.max(last_rsi))
+        cur_high_close = float(np.max(last_close))
+
+        if cur_high_rsi > prev_high_rsi and cur_high_close < prev_high_close:
             return True
 
     elif side == "BUY":
-        last_rsi = float(rsi.iloc[-1])
-        prev_rsi = float(rsi.iloc[-10:-5].min())
-        last_close = float(close.iloc[-1])
-        prev_close = float(close.iloc[-10:-5].min())
-        
-        if last_rsi < prev_rsi and last_close > prev_close:
+        prev_low_rsi = float(np.min(first_rsi))
+        prev_low_close = float(np.min(first_close))
+        cur_low_rsi = float(np.min(last_rsi))
+        cur_low_close = float(np.min(last_close))
+
+        if cur_low_rsi < prev_low_rsi and cur_low_close > prev_low_close:
             return True
 
     return False
