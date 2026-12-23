@@ -368,11 +368,11 @@ def evaluate_all_signals(df_m5, df_m15, df_dxy_m5=None, df_dxy_m15=None):
             "valid": True,
         })
 
-    # ─── RANGE (فقط در رنج واقعی) ───
+    # ─── RANGE (فقط در رنج واقعی + تأیید قیمت) ───
     range_params = STRATEGY_PARAMS.get("RANGE", {})
     range_adx_max = range_params.get("adx_max", 22)
     if adx_ < range_adx_max:
-        sell_setup = detect_double_top_sell(rsi_series_m5)
+        sell_setup = detect_double_top_sell(rsi_series_m5, df=closed_m5)
         if sell_setup:
             sl, tp, sd, td, rr = compute_sl_tp(
                 "SELL",
@@ -401,7 +401,7 @@ def evaluate_all_signals(df_m5, df_m15, df_dxy_m5=None, df_dxy_m15=None):
                     "valid": True,
                 })
 
-        buy_setup = detect_double_bottom_buy(rsi_series_m5)
+        buy_setup = detect_double_bottom_buy(rsi_series_m5, df=closed_m5)
         if buy_setup:
             sl, tp, sd, td, rr = compute_sl_tp(
                 "BUY",
@@ -430,8 +430,8 @@ def evaluate_all_signals(df_m5, df_m15, df_dxy_m5=None, df_dxy_m15=None):
                     "valid": True,
                 })
 
-    # ─── TREND ───
-    trend_signal = detect_trend_signal(closed_m5)
+    # ─── TREND (بهبود یافته + هم‌جهتی M15) ───
+    trend_signal = detect_trend_signal(closed_m5, df_m15=df_m15)
     if trend_signal:
         side = trend_signal["direction"]
         sl, tp, sd, td, rr = compute_sl_tp(side, price, atr_, strategy="TREND")
