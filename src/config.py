@@ -43,16 +43,16 @@ RSI_SELL_MIN = 30
 RSI_SELL_MAX = 50
 
 # ==============================================================
-#  SL/TP - تنظیمات اصلاح‌شده برای تایم‌فریم ۵ دقیقه (بهبود R/R)
+#  SL/TP - تنظیمات اصلاح‌شده برای تایم‌فریم ۵ دقیقه
 # ==============================================================
 SL_ATR_MULT = 2.0
-TP_ATR_MULT = 3.0        # ← افزایش TP برای R/R بهتر (1.5)
+TP_ATR_MULT = 3.0        # بهبود R/R به 1.5
 MIN_SL_USD = 3.0
 MIN_TP_USD = 5.0
-MAX_SL_USD = 18.0        # ← افزایش سقف برای جلوگیری از استاپ‌اوت در نوسان بالا
+MAX_SL_USD = 18.0        # افزایش سقف برای جلوگیری از استاپ‌اوت در نوسان بالا
 MAX_TP_USD = 27.0
 
-# استراتژی Correlation (همبستگی)
+# استراتژی Correlation
 SL_CORR_MULT = 1.0
 TP_CORR_MULT = 1.8
 
@@ -63,7 +63,7 @@ SL_ICHI_MULT = 1.5
 TP_ICHI_MULT = 2.8
 
 # ==============================================================
-#  تنظیمات اختصاصی هر استراتژی (پیشنهاد جدید)
+#  تنظیمات اختصاصی هر استراتژی
 # ==============================================================
 STRATEGY_PARAMS = {
     "TREND_HUNTER": {
@@ -72,7 +72,7 @@ STRATEGY_PARAMS = {
         "pullback_atr_min": 0.3,
         "pullback_atr_max": 1.2,
         "body_atr_min": 0.45,
-        "sl_atr_mult": 0.7,       # SL بر اساس ATR کندل سیگنال + 0.7 ATR
+        "sl_atr_mult": 0.7,
         "rr_target": 2.2,
         "cooldown_min": 20,
         "use_dxy_filter": True,
@@ -85,16 +85,17 @@ STRATEGY_PARAMS = {
     },
     "MOMENTUM": {
         "adx_min": 20,
-        "sl_atr_mult": 2.0,
-        "tp_atr_mult": 3.5,
+        "sl_atr_mult": 1.8,
+        "tp_atr_mult": 3.96,
+        "rr_target": 2.2,
         "cooldown_min": 15,
     },
     "RANGE": {
-        "adx_max": 20,            # فقط در بازار خنثی
-        "rsi_buy_max": 35,        # خرید در اشباع فروش
-        "rsi_sell_min": 65,       # فروش در اشباع خرید
-        "sl_atr_mult": 1.0,       # SL تنگ در مرز رنج
-        "tp_atr_mult": 1.5,       # TP نزدیک‌تر
+        "adx_max": 22,
+        "rsi_buy_max": 35,
+        "rsi_sell_min": 65,
+        "sl_atr_mult": 1.0,
+        "tp_atr_mult": 1.5,
         "cooldown_min": 25,
     },
 }
@@ -107,7 +108,7 @@ ALLOWED_GRADES = ["A", "B"]
 # ==============================================================
 #  Risk Management
 # ==============================================================
-MAX_OPEN_TRADES = 2          # ← افزایش برای بهره‌وری از چند استراتژی
+MAX_OPEN_TRADES = 2
 SIGNAL_COOLDOWN_MIN = 15
 TRADE_CHECK_MAX_BARS = 200
 
@@ -129,18 +130,20 @@ DASHBOARD_URL = "https://teachdiagram-create.github.io/goldpro-v2/"
 
 
 # ==============================================================
-#  Helper: SL/TP Calculator (با سقف مطلق و پارامترهای استراتژی)
+#  Helper: SL/TP Calculator
 # ==============================================================
 def compute_sl_tp(
     side: str,
     price: float,
     atr: float,
     strategy: str = None,
+    sl_mult_override: float = None,
+    tp_mult_override: float = None,
 ):
     if atr is None or atr <= 0 or price is None or price <= 0:
         return None, None, None, None, None
 
-    # اگر پارامتر استراتژی موجود بود، از اون استفاده کن
+    # پارامترهای استراتژی
     if strategy and strategy in STRATEGY_PARAMS:
         params = STRATEGY_PARAMS[strategy]
         sl_mult = params.get("sl_atr_mult", SL_ATR_MULT)
@@ -149,9 +152,16 @@ def compute_sl_tp(
         sl_mult = SL_ATR_MULT
         tp_mult = TP_ATR_MULT
 
+    # اولویت با overrideها
+    if sl_mult_override is not None:
+        sl_mult = sl_mult_override
+    if tp_mult_override is not None:
+        tp_mult = tp_mult_override
+
     sl_dist = max(sl_mult * atr, MIN_SL_USD)
     tp_dist = max(tp_mult * atr, MIN_TP_USD)
 
+    # اعمال سقف مطلق
     sl_dist = min(sl_dist, MAX_SL_USD)
     tp_dist = min(tp_dist, MAX_TP_USD)
 
