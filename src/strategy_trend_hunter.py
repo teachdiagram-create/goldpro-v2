@@ -3,8 +3,12 @@ import pandas as pd
 
 def detect_trend_hunter_signal(df_m5: pd.DataFrame, df_m15: pd.DataFrame) -> dict:
     """
-    استراتژی Trend Hunter (نسخه بهینه‌شده): شکار روندهای قوی با پولبک به EMA.
-    تغییرات: ADX>25 و صعودی، هم‌جهتی M5/M15، پولبک سخت‌گیرانه‌تر، تأیید کندل.
+    استراتژی Trend Hunter (نسخه بهینه‌شده):
+    - ADX > 25 و در حال افزایش
+    - هم‌جهتی M5/M15 (EMA200)
+    - پولبک سخت‌گیرانه‌تر (0.3 تا 1.2 ATR)
+    - تأیید کندل (بدنه و موقعیت Close)
+    - R/R بهبود یافته (2.2)
     """
     if len(df_m15) < 60 or len(df_m5) < 30:
         return None
@@ -26,7 +30,6 @@ def detect_trend_hunter_signal(df_m5: pd.DataFrame, df_m15: pd.DataFrame) -> dic
     closed_m5 = df_m5.iloc[:-1]
     last_m5 = closed_m5.iloc[-1]
     prev_m5 = closed_m5.iloc[-2]
-    prev2_m5 = closed_m5.iloc[-3]
 
     price = float(last_m5["close"])
     open_price = float(last_m5["open"])
@@ -41,23 +44,19 @@ def detect_trend_hunter_signal(df_m5: pd.DataFrame, df_m15: pd.DataFrame) -> dic
     prev_bullish = prev_close > prev_open
     prev_bearish = prev_close < prev_open
 
-    # فیلتر ADX: بالای 25 و در حال افزایش (روند در حال قدرت گرفتن)
+    # ADX بالای 25 و در حال افزایش
     adx_ok = adx_m15 > 25 and adx_m15 > prev_adx_m15
 
-    # شرط روند نزولی در M15
+    # ─── SELL ───
     if adx_ok and price_m15 < ema200_m15:
         distance_to_ema20 = abs(prev_close - float(prev_m5["ema_fast"]))
 
         is_bearish = price < open_price
         body_size = abs(open_price - price)
-        # تأیید: Close در نیمه پایینی کندل (فشار فروش)
         close_in_lower_half = (price - low) < 0.5 * (high - low)
 
-        # پولبک: فاصله بین 0.3 تا 1.2 ATR از EMA20 و کندل قبلی هم نزولی یا اصلاحی
         pullback_ok = 0.3 * atr_ < distance_to_ema20 < 1.2 * atr_
-        # تأیید مومنتوم: بدنه کندل سیگنال از بدنه قبلی بزرگتر یا کندل قبلی هم‌جهت
         momentum_ok = body_size > 0.45 * atr_ and (body_size > prev_body or prev_bearish)
-        # هم‌جهتی M5: قیمت زیر EMA20 در M5
         m5_below_ema = price < ema20_m5
 
         if is_bearish and close_in_lower_half and pullback_ok and momentum_ok and m5_below_ema:
@@ -81,13 +80,12 @@ def detect_trend_hunter_signal(df_m5: pd.DataFrame, df_m15: pd.DataFrame) -> dic
                     "grade": "A",
                 }
 
-    # شرط روند صعودی در M15
+    # ─── BUY ───
     if adx_ok and price_m15 > ema200_m15:
         distance_to_ema20 = abs(prev_close - float(prev_m5["ema_fast"]))
 
         is_bullish = price > open_price
         body_size = abs(price - open_price)
-        # تأیید: Close در نیمه بالایی کندل (فشار خرید)
         close_in_upper_half = (high - price) < 0.5 * (high - low)
 
         pullback_ok = 0.3 * atr_ < distance_to_ema20 < 1.2 * atr_
