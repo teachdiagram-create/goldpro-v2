@@ -101,15 +101,16 @@ def backtest_full_system(df_m5: pd.DataFrame, df_m15: pd.DataFrame) -> list:
     if end_idx <= start_idx:
         return trades
 
-    # ایندکس M15 بر اساس زمان (برای یافتن سریع پنجره متناظر)
-    m15_times = df_m15["datetime"].values
+    # تبدیل زمان‌ها به int64 (نانوثانیه) برای searchsorted ایمن
+    m15_times_ns = df_m15["datetime"].astype("int64").values
+    m5_times_ns = df_m5["datetime"].astype("int64").values
 
     i = start_idx
     while i < end_idx:
-        current_time = df_m5.iloc[i]["datetime"]
+        current_time_ns = int(m5_times_ns[i])
 
         # پیدا کردن آخرین کندل M15 که زمانش <= current_time است
-        m15_positions = np.searchsorted(m15_times, current_time, side="right") - 1
+        m15_positions = int(np.searchsorted(m15_times_ns, current_time_ns, side="right")) - 1
         if m15_positions < 60:
             i += 1
             continue
@@ -118,9 +119,6 @@ def backtest_full_system(df_m5: pd.DataFrame, df_m15: pd.DataFrame) -> list:
         df_m5_window = df_m5.iloc[:i + 1].copy()
         df_m15_window = df_m15.iloc[:m15_positions + 1].copy()
 
-        # برای اینکه evaluate_all_signals از کندل بسته‌شده استفاده کند،
-        # یک کندل اضافه (کندل فعلی) را به عنوان آخرین کندل باز نگه می‌داریم.
-        # در واقع evaluate_all_signals خودش iloc[:-1] می‌زند، پس باید داده تا خود کندل فعلی باشد.
         try:
             signals = evaluate_all_signals(df_m5_window, df_m15_window)
         except Exception as e:
@@ -132,7 +130,7 @@ def backtest_full_system(df_m5: pd.DataFrame, df_m15: pd.DataFrame) -> list:
             i += 1
             continue
 
-        # اولویت‌بندی سیگنال‌ها: انتخاب سیگنال با بالاترین اولویت (اول لیست)
+        # انتخاب سیگنال با بالاترین اولویت (اول لیست)
         signal = signals[0]
 
         side = signal["side"]
@@ -140,7 +138,6 @@ def backtest_full_system(df_m5: pd.DataFrame, df_m15: pd.DataFrame) -> list:
         sl = float(signal["sl"])
         tp = float(signal["tp"])
 
-        # شبیه‌سازی معامله
         result = simulate_trade(df_m5, i, side, sl, tp, entry)
 
         trades.append({
@@ -150,7 +147,7 @@ def backtest_full_system(df_m5: pd.DataFrame, df_m15: pd.DataFrame) -> list:
             "sl": sl,
             "tp": tp,
             "idx": i,
-            "time": str(current_time),
+            "time": str(df_m5.iloc[i]["datetime"]),
             "grade": signal.get("grade", "?"),
             "rr": signal.get("rr", 0),
             "adx": signal.get("adx", 0),
@@ -233,7 +230,6 @@ def main():
     lines.append(f"📅 {datetime.utcnow().strftime('%Y-%m-%d %H:%M UTC')}\n")
 
     try:
-        # دریافت داده M5 و M15
         print("📥 دریافت داده M5 و M15...")
         df_m5 = fetch_history("5min", outputsize=5000)
         df_m15 = fetch_history("15min", outputsize=5000)
@@ -244,7 +240,6 @@ def main():
         print(f"  M5:  {len(df_m5)} کندل ({df_m5['datetime'].iloc[0]} تا {df_m5['datetime'].iloc[-1]})")
         print(f"  M15: {len(df_m15)} کندل ({df_m15['datetime'].iloc[0]} تا {df_m15['datetime'].iloc[-1]})")
 
-        # اجرای بک‌تست
         print("\n🔍 در حال اجرای بک‌تست کل سیستم...")
         trades = backtest_full_system(df_m5, df_m15)
 
@@ -275,7 +270,6 @@ def main():
             lines.append(f"📊 Profit Factor: <b>{stats['profit_factor']}</b>")
             lines.append(f"📉 Max DD: {stats['max_drawdown']}")
 
-            # آمار به تفکیک استراتژی
             print("\n📊 آمار به تفکیک استراتژی:")
             lines.append("\n📊 <b>به تفکیک استراتژی:</b>")
 
@@ -293,7 +287,10 @@ def main():
 
     except Exception as e:
         print(f"❌ Error: {e}")
-        send_telegram(f"❌ خطا در بک‌تست: {e}")
+        try:
+            send_telegram(f"❌ خطا در بک‌تست: {e}")
+        except Exception:
+            pass
 
 
 if __name__ == "__main__":
