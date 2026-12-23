@@ -1,17 +1,17 @@
 """
-GoldPro V2 — Per-Strategy Backtest Engine
-تست هر استراتژی به صورت جداگانه (بدون اولویت‌بندی و بدون فیلتر گرید)
+GoldPro V2 — Per-Strategy Backtest Engine (Aligned with ENABLED_STRATEGIES)
+تست استراتژی‌های فعال به صورت جداگانه با تنظیمات جدید
 """
 import requests
 import pandas as pd
 import numpy as np
 from datetime import datetime
 
-from src.config import TWELVEDATA_KEY, SYMBOL
+from src.config import TWELVEDATA_KEY, SYMBOL, STRATEGY_PARAMS
 from src.indicators import add_indicators
 from src.telegram_bot import send_telegram
+from src.signal_logic import ENABLED_STRATEGIES, STRATEGY_PRIORITY
 
-# ایمپورت استراتژی‌ها
 from src.strategy import (
     detect_double_top_sell,
     detect_double_bottom_buy,
@@ -161,23 +161,7 @@ def backtest_single_strategy(df_m5, df_m15, strategy_name: str) -> list:
 
         signal = None
         try:
-            if strategy_name == "TREND":
-                closed_m5 = df_m5_window.iloc[:-1]
-                setup = detect_trend_signal(closed_m5, df_m15=df_m15_window)
-                if setup:
-                    from src.config import compute_sl_tp
-                    price = float(closed_m5.iloc[-1]["close"])
-                    atr_ = float(closed_m5.iloc[-1]["atr"])
-                    sl, tp, sd, td, rr = compute_sl_tp(setup["direction"], price, atr_, strategy="TREND")
-                    if sl:
-                        signal = {"side": setup["direction"], "entry": price,
-                                  "sl": sl, "tp": tp, "rr": rr}
-            elif strategy_name == "MOMENTUM":
-                setup = detect_momentum_signal(df_m5_window, df_m15_window)
-                if setup:
-                    signal = {"side": setup["direction"], "entry": setup["entry"],
-                              "sl": setup["sl"], "tp": setup["tp"], "rr": setup["rr"]}
-            elif strategy_name == "TREND_HUNTER":
+            if strategy_name == "TREND_HUNTER":
                 setup = detect_trend_hunter_signal(df_m5_window, df_m15_window)
                 if setup:
                     signal = {"side": setup["direction"], "entry": setup["entry"],
@@ -196,19 +180,6 @@ def backtest_single_strategy(df_m5, df_m15, strategy_name: str) -> list:
                         tp_price = price - (sl_price - price) * 1.5
                     signal = {"side": setup["direction"], "entry": price,
                               "sl": sl_price, "tp": tp_price}
-            elif strategy_name == "NY_BREAKOUT":
-                setup = detect_ny_breakout_signal(df_m5_window)
-                if setup:
-                    closed_m5 = df_m5_window.iloc[:-1]
-                    price = float(closed_m5.iloc[-1]["close"])
-                    if setup["direction"] == "BUY":
-                        sl_price = setup["sl_candle_low"]
-                        tp_price = price + (price - sl_price) * 2.5
-                    else:
-                        sl_price = setup["sl_candle_high"]
-                        tp_price = price - (sl_price - price) * 2.5
-                    signal = {"side": setup["direction"], "entry": price,
-                              "sl": sl_price, "tp": tp_price}
             elif strategy_name == "LIQ_SWEEP":
                 setup = detect_liquidity_sweep_signal(df_m5_window, df_m15_window)
                 if setup:
@@ -220,17 +191,26 @@ def backtest_single_strategy(df_m5, df_m15, strategy_name: str) -> list:
                 price = float(closed_m5.iloc[-1]["close"])
                 atr_ = float(closed_m5.iloc[-1]["atr"])
                 adx_ = float(closed_m5.iloc[-1]["adx"])
-                if adx_ < 22:
+                # 🔧 شرط ADX از ۲۲ به ۲۵ افزایش یافت (هماهنگ با signal_logic)
+                if adx_ < 25:
+                    range_params = STRATEGY_PARAMS.get("RANGE", {})
+                    sl_mult = range_params.get("sl_atr_mult", 1.0)
+                    tp_mult = range_params.get("tp_atr_mult", 1.5)
+
                     sell_setup = detect_double_top_sell(rsi_series, df=closed_m5)
                     if sell_setup:
-                        sl = price + 1.0 * atr_
-                        tp = price - 1.5 * atr_
+                        sl_dist = max(sl_mult * atr_, 3.0)
+                        tp_dist = max(tp_mult * atr_, 5.0)
+                        sl = price + sl_dist
+                        tp = price - tp_dist
                         signal = {"side": "SELL", "entry": price, "sl": sl, "tp": tp}
                     else:
                         buy_setup = detect_double_bottom_buy(rsi_series, df=closed_m5)
                         if buy_setup:
-                            sl = price - 1.0 * atr_
-                            tp = price + 1.5 * atr_
+                            sl_dist = max(sl_mult * atr_, 3.0)
+                            tp_dist = max(tp_mult * atr_, 5.0)
+                            sl = price - sl_dist
+                            tp = price + tp_dist
                             signal = {"side": "BUY", "entry": price, "sl": sl, "tp": tp}
         except Exception:
             signal = None
@@ -259,11 +239,12 @@ def backtest_single_strategy(df_m5, df_m15, strategy_name: str) -> list:
 # ══════════════════════════════════════════════════════════════
 def main():
     print("=" * 60)
-    print("🧪 GoldPro V2 — Per-Strategy Backtest")
+    print("🧪 GoldPro V2 — Per-Strategy Backtest (Aligned)")
     print("=" * 60)
 
     lines = ["🧪 <b>GoldPro V2 — Per-Strategy Backtest</b>\n"]
     lines.append(f"📅 {datetime.utcnow().strftime('%Y-%m-%d %H:%M UTC')}\n")
+    lines.append(f"🎯 استراتژی‌های فعال: {', '.join(sorted(ENABLED_STRATEGIES))}\n")
 
     try:
         print("📥 دریافت داده M5 و M15...")
@@ -276,7 +257,8 @@ def main():
         print(f"  M5:  {len(df_m5)} کندل")
         print(f"  M15: {len(df_m15)} کندل")
 
-        strategies = ["TREND", "MOMENTUM", "TREND_HUNTER", "V6_STRUCTURE", "NY_BREAKOUT", "LIQ_SWEEP", "RANGE"]
+        # فقط استراتژی‌های فعال را تست کن
+        strategies = sorted(ENABLED_STRATEGIES)
         all_results = {}
 
         for strat in strategies:
