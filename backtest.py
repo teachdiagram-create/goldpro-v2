@@ -1,26 +1,22 @@
 """
-GoldPro V2 — Backtest Engine
-استراتژی: RSI Double Top/Bottom
+GoldPro V2 — Full System Backtest Engine
+تست کل استراتژی‌ها با استفاده از evaluate_all_signals
 """
 import requests
 import pandas as pd
 import numpy as np
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
-from src.config import (
-    TWELVEDATA_KEY, SYMBOL,
-    SL_ATR_MULT, TP_ATR_MULT,
-)
+from src.config import TWELVEDATA_KEY, SYMBOL
 from src.indicators import add_indicators
-from src.strategy import detect_double_top_sell, detect_double_bottom_buy
+from src.signal_logic import evaluate_all_signals
 from src.telegram_bot import send_telegram
 
 
 # ══════════════════════════════════════════════════════════════
-#  دریافت داده تاریخی بیشتر
+#  دریافت داده تاریخی
 # ══════════════════════════════════════════════════════════════
 def fetch_history(timeframe: str = "5min", outputsize: int = 5000) -> pd.DataFrame:
-    """دریافت داده تاریخی (بیشتر از حالت عادی)"""
     url = "https://api.twelvedata.com/time_series"
     params = {
         "symbol": SYMBOL,
@@ -47,15 +43,11 @@ def fetch_history(timeframe: str = "5min", outputsize: int = 5000) -> pd.DataFra
 
 
 # ══════════════════════════════════════════════════════════════
-#  شبیه‌سازی یک معامله (Entry → SL یا TP)
+#  شبیه‌سازی یک معامله
 # ══════════════════════════════════════════════════════════════
 def simulate_trade(df: pd.DataFrame, entry_idx: int, side: str,
                    sl: float, tp: float, entry_price: float,
                    max_bars: int = 200) -> dict:
-    """
-    شبیه‌سازی معامله از کندل entry_idx تا زدن SL یا TP
-    Returns dict با result (WIN/LOSS/TIMEOUT), exit_price, exit_idx, bars
-    """
     for i in range(entry_idx + 1, min(entry_idx + max_bars, len(df))):
         bar = df.iloc[i]
         high = float(bar["high"])
@@ -64,136 +56,113 @@ def simulate_trade(df: pd.DataFrame, entry_idx: int, side: str,
         if side == "BUY":
             if low <= sl:
                 return {
-                    "result": "LOSS",
-                    "exit_price": sl,
-                    "exit_idx": i,
-                    "bars": i - entry_idx,
-                    "pnl": sl - entry_price,
+                    "result": "LOSS", "exit_price": sl, "exit_idx": i,
+                    "bars": i - entry_idx, "pnl": sl - entry_price,
                 }
             if high >= tp:
                 return {
-                    "result": "WIN",
-                    "exit_price": tp,
-                    "exit_idx": i,
-                    "bars": i - entry_idx,
-                    "pnl": tp - entry_price,
+                    "result": "WIN", "exit_price": tp, "exit_idx": i,
+                    "bars": i - entry_idx, "pnl": tp - entry_price,
                 }
         else:  # SELL
             if high >= sl:
                 return {
-                    "result": "LOSS",
-                    "exit_price": sl,
-                    "exit_idx": i,
-                    "bars": i - entry_idx,
-                    "pnl": entry_price - sl,
+                    "result": "LOSS", "exit_price": sl, "exit_idx": i,
+                    "bars": i - entry_idx, "pnl": entry_price - sl,
                 }
             if low <= tp:
                 return {
-                    "result": "WIN",
-                    "exit_price": tp,
-                    "exit_idx": i,
-                    "bars": i - entry_idx,
-                    "pnl": entry_price - tp,
+                    "result": "WIN", "exit_price": tp, "exit_idx": i,
+                    "bars": i - entry_idx, "pnl": entry_price - tp,
                 }
 
-    # timeout: با آخرین قیمت ببند
     last_bar = df.iloc[min(entry_idx + max_bars, len(df) - 1)]
     exit_price = float(last_bar["close"])
-
-    if side == "BUY":
-        pnl = exit_price - entry_price
-    else:
-        pnl = entry_price - exit_price
-
+    pnl = (exit_price - entry_price) if side == "BUY" else (entry_price - exit_price)
     return {
-        "result": "TIMEOUT",
-        "exit_price": exit_price,
+        "result": "TIMEOUT", "exit_price": exit_price,
         "exit_idx": entry_idx + max_bars,
-        "bars": max_bars,
-        "pnl": pnl,
+        "bars": max_bars, "pnl": pnl,
     }
 
 
 # ══════════════════════════════════════════════════════════════
-#  اجرای بک‌تست روی یک تایم‌فریم
+#  اجرای بک‌تست کل سیستم
 # ══════════════════════════════════════════════════════════════
-def backtest_timeframe(df: pd.DataFrame, timeframe: str) -> dict:
-    """شبیه‌سازی کامل روی داده تاریخی"""
+def backtest_full_system(df_m5: pd.DataFrame, df_m15: pd.DataFrame) -> list:
+    """
+    برای هر کندل M5، پنجره M15 متناظر را پیدا کرده و
+    evaluate_all_signals را صدا می‌زند. سیگنال‌های خروجی شبیه‌سازی می‌شوند.
+    """
     trades = []
-
-    # شروع از کندل 100 (برای محاسبه اندیکاتورها نیاز داریم)
-    # و پایان 100 کندل قبل آخر (برای اجازه تکمیل معامله)
     start_idx = 100
-    end_idx = len(df) - 100
+    end_idx = len(df_m5) - 100
 
     if end_idx <= start_idx:
-        return {"trades": [], "error": "Not enough data"}
+        return trades
+
+    # ایندکس M15 بر اساس زمان (برای یافتن سریع پنجره متناظر)
+    m15_times = df_m15["datetime"].values
 
     i = start_idx
     while i < end_idx:
-        # داده تا این کندل رو می‌گیریم
-        window = df.iloc[:i + 1]
-        current = window.iloc[-1]
-        rsi_series = window["rsi"].iloc[:-1]  # فقط بسته‌شده‌ها
+        current_time = df_m5.iloc[i]["datetime"]
 
-        price = float(current["close"])
-        atr_ = float(current["atr"])
-
-        if pd.isna(atr_) or atr_ <= 0:
+        # پیدا کردن آخرین کندل M15 که زمانش <= current_time است
+        m15_positions = np.searchsorted(m15_times, current_time, side="right") - 1
+        if m15_positions < 60:
             i += 1
             continue
 
-        sell_setup = detect_double_top_sell(rsi_series)
-        buy_setup = detect_double_bottom_buy(rsi_series)
+        # پنجره‌های داده تا این کندل
+        df_m5_window = df_m5.iloc[:i + 1].copy()
+        df_m15_window = df_m15.iloc[:m15_positions + 1].copy()
 
-        signal = None
-        if sell_setup:
-            recent_high = float(window["high"].tail(20).max())
-            sl = round(recent_high + 0.5 * atr_, 2)
-            risk = sl - price
-            if risk <= 0:
-                risk = 1.0 * atr_
-                sl = round(price + risk, 2)
-            tp = round(price - TP_ATR_MULT * atr_, 2)
-            signal = {
-                "side": "SELL",
-                "entry": price,
-                "sl": sl,
-                "tp": tp,
-                "idx": i,
-                "time": str(current["datetime"]),
-            }
-        elif buy_setup:
-            recent_low = float(window["low"].tail(20).min())
-            sl = round(recent_low - 0.5 * atr_, 2)
-            risk = price - sl
-            if risk <= 0:
-                risk = 1.0 * atr_
-                sl = round(price - risk, 2)
-            tp = round(price + TP_ATR_MULT * atr_, 2)
-            signal = {
-                "side": "BUY",
-                "entry": price,
-                "sl": sl,
-                "tp": tp,
-                "idx": i,
-                "time": str(current["datetime"]),
-            }
-
-        if signal:
-            # شبیه‌سازی معامله
-            result = simulate_trade(
-                df, i, signal["side"],
-                signal["sl"], signal["tp"], signal["entry"]
-            )
-            trades.append({**signal, **result})
-
-            # رد کردن کندل‌ها تا بعد از بسته شدن معامله
-            i = result["exit_idx"] + 1
-        else:
+        # برای اینکه evaluate_all_signals از کندل بسته‌شده استفاده کند،
+        # یک کندل اضافه (کندل فعلی) را به عنوان آخرین کندل باز نگه می‌داریم.
+        # در واقع evaluate_all_signals خودش iloc[:-1] می‌زند، پس باید داده تا خود کندل فعلی باشد.
+        try:
+            signals = evaluate_all_signals(df_m5_window, df_m15_window)
+        except Exception as e:
+            print(f"⚠️ Error at idx {i}: {e}")
             i += 1
+            continue
 
-    return {"trades": trades}
+        if not signals:
+            i += 1
+            continue
+
+        # اولویت‌بندی سیگنال‌ها: انتخاب سیگنال با بالاترین اولویت (اول لیست)
+        signal = signals[0]
+
+        side = signal["side"]
+        entry = float(signal["entry"])
+        sl = float(signal["sl"])
+        tp = float(signal["tp"])
+
+        # شبیه‌سازی معامله
+        result = simulate_trade(df_m5, i, side, sl, tp, entry)
+
+        trades.append({
+            "strategy": signal["strategy"],
+            "side": side,
+            "entry": entry,
+            "sl": sl,
+            "tp": tp,
+            "idx": i,
+            "time": str(current_time),
+            "grade": signal.get("grade", "?"),
+            "rr": signal.get("rr", 0),
+            "adx": signal.get("adx", 0),
+            "rsi": signal.get("rsi", 0),
+            "atr": signal.get("atr", 0),
+            **result,
+        })
+
+        # پرش به بعد از بسته شدن معامله
+        i = result["exit_idx"] + 1
+
+    return trades
 
 
 # ══════════════════════════════════════════════════════════════
@@ -215,7 +184,6 @@ def calculate_stats(trades: list) -> dict:
     total_win_pnl = sum(t["pnl"] for t in wins)
     total_loss_pnl = abs(sum(t["pnl"] for t in losses))
 
-    # Equity curve برای Max Drawdown
     equity = [0]
     for t in trades:
         equity.append(equity[-1] + t["pnl"])
@@ -245,37 +213,47 @@ def calculate_stats(trades: list) -> dict:
     }
 
 
+def stats_by_strategy(trades: list) -> dict:
+    by_strat = {}
+    for t in trades:
+        s = t["strategy"]
+        by_strat.setdefault(s, []).append(t)
+    return {s: calculate_stats(ts) for s, ts in by_strat.items()}
+
+
 # ══════════════════════════════════════════════════════════════
 #  Main
 # ══════════════════════════════════════════════════════════════
 def main():
     print("=" * 60)
-    print("🧪 GoldPro V2 — Backtest")
+    print("🧪 GoldPro V2 — Full System Backtest")
     print("=" * 60)
 
-    lines = ["🧪 <b>GoldPro V2 — Backtest Results</b>\n"]
+    lines = ["🧪 <b>GoldPro V2 — Full System Backtest</b>\n"]
     lines.append(f"📅 {datetime.utcnow().strftime('%Y-%m-%d %H:%M UTC')}\n")
 
-    for tf in ["5min", "15min"]:
-        print(f"\n{'═' * 60}")
-        print(f"📊 Timeframe: {tf}")
-        print(f"{'═' * 60}")
+    try:
+        # دریافت داده M5 و M15
+        print("📥 دریافت داده M5 و M15...")
+        df_m5 = fetch_history("5min", outputsize=5000)
+        df_m15 = fetch_history("15min", outputsize=5000)
 
-        try:
-            df = fetch_history(tf, outputsize=5000)
-            df = add_indicators(df)
-            print(f"📥 دریافت {len(df)} کندل ({df['datetime'].iloc[0]} تا {df['datetime'].iloc[-1]})")
+        df_m5 = add_indicators(df_m5)
+        df_m15 = add_indicators(df_m15)
 
-            result = backtest_timeframe(df, tf)
+        print(f"  M5:  {len(df_m5)} کندل ({df_m5['datetime'].iloc[0]} تا {df_m5['datetime'].iloc[-1]})")
+        print(f"  M15: {len(df_m15)} کندل ({df_m15['datetime'].iloc[0]} تا {df_m15['datetime'].iloc[-1]})")
 
-            if "error" in result:
-                print(f"❌ {result['error']}")
-                lines.append(f"\n📊 <b>{tf}</b>\n❌ {result['error']}")
-                continue
+        # اجرای بک‌تست
+        print("\n🔍 در حال اجرای بک‌تست کل سیستم...")
+        trades = backtest_full_system(df_m5, df_m15)
 
-            stats = calculate_stats(result["trades"])
-
-            print(f"\n📈 نتایج:")
+        if not trades:
+            print("❌ هیچ معامله‌ای ثبت نشد.")
+            lines.append("❌ هیچ معامله‌ای ثبت نشد.")
+        else:
+            stats = calculate_stats(trades)
+            print("\n📈 نتایج کل سیستم (M5):")
             print(f"  Total Trades:     {stats['total']}")
             print(f"  Wins:             {stats['wins']}  ✅")
             print(f"  Losses:           {stats['losses']}  ❌")
@@ -289,22 +267,33 @@ def main():
             print(f"  Worst Trade:      {stats['worst']}")
             print(f"  Max Drawdown:     {stats['max_drawdown']}")
 
-            lines.append(f"\n📊 <b>{tf}</b>")
-            lines.append(f"📥 کندل‌ها: {len(df)}")
+            lines.append(f"📊 <b>کل سیستم (M5)</b>")
             lines.append(f"🎯 معاملات: {stats['total']}")
-            lines.append(f"✅ برد: {stats['wins']} | ❌ باخت: {stats['losses']}")
+            lines.append(f"✅ برد: {stats['wins']} | ❌ باخت: {stats['losses']} | ⏱ تایم‌اوت: {stats['timeouts']}")
             lines.append(f"💯 Win Rate: <b>{stats['win_rate']}%</b>")
             lines.append(f"💰 PnL: {stats['total_pnl']}")
             lines.append(f"📊 Profit Factor: <b>{stats['profit_factor']}</b>")
             lines.append(f"📉 Max DD: {stats['max_drawdown']}")
 
-        except Exception as e:
-            print(f"❌ Error: {e}")
-            lines.append(f"\n📊 <b>{tf}</b>\n❌ {e}")
+            # آمار به تفکیک استراتژی
+            print("\n📊 آمار به تفکیک استراتژی:")
+            lines.append("\n📊 <b>به تفکیک استراتژی:</b>")
 
-    print("\n📨 Sending backtest report to Telegram...")
-    send_telegram("\n".join(lines))
-    print("✅ Done")
+            by_strat = stats_by_strategy(trades)
+            for strat, s in sorted(by_strat.items(), key=lambda x: -len(x[1])):
+                print(f"  {strat}: {s['wins']}W/{s['losses']}L | WR={s['win_rate']}% | PnL={s['total_pnl']} | PF={s['profit_factor']}")
+                lines.append(
+                    f"  <b>{strat}</b>: {s['wins']}W/{s['losses']}L | "
+                    f"WR={s['win_rate']}% | PnL={s['total_pnl']}"
+                )
+
+        print("\n📨 Sending backtest report to Telegram...")
+        send_telegram("\n".join(lines))
+        print("✅ Done")
+
+    except Exception as e:
+        print(f"❌ Error: {e}")
+        send_telegram(f"❌ خطا در بک‌تست: {e}")
 
 
 if __name__ == "__main__":
