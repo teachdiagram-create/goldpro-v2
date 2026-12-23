@@ -1,20 +1,32 @@
 """
-GoldPro V2 — Full System Backtest Engine
-تست کل استراتژی‌ها با استفاده از evaluate_all_signals
+GoldPro V2 — Per-Strategy Backtest Engine
+تست هر استراتژی به صورت جداگانه (بدون اولویت‌بندی و بدون فیلتر گرید)
 """
 import requests
 import pandas as pd
 import numpy as np
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 
 from src.config import TWELVEDATA_KEY, SYMBOL
 from src.indicators import add_indicators
-from src.signal_logic import evaluate_all_signals
 from src.telegram_bot import send_telegram
+
+# ایمپورت استراتژی‌ها
+from src.strategy import (
+    detect_double_top_sell,
+    detect_double_bottom_buy,
+    detect_trend_signal,
+    check_divergence,
+)
+from src.strategy_momentum import detect_momentum_signal
+from src.strategy_trend_hunter import detect_trend_hunter_signal
+from src.strategy_v6 import detect_v6_signal
+from src.strategy_ny_breakout import detect_ny_breakout_signal
+from src.strategy_liquidity_sweep import detect_liquidity_sweep_signal
 
 
 # ══════════════════════════════════════════════════════════════
-#  دریافت داده تاریخی
+#  دریافت داده
 # ══════════════════════════════════════════════════════════════
 def fetch_history(timeframe: str = "5min", outputsize: int = 5000) -> pd.DataFrame:
     url = "https://api.twelvedata.com/time_series"
@@ -43,7 +55,7 @@ def fetch_history(timeframe: str = "5min", outputsize: int = 5000) -> pd.DataFra
 
 
 # ══════════════════════════════════════════════════════════════
-#  شبیه‌سازی یک معامله
+#  شبیه‌سازی معامله
 # ══════════════════════════════════════════════════════════════
 def simulate_trade(df: pd.DataFrame, entry_idx: int, side: str,
                    sl: float, tp: float, entry_price: float,
@@ -55,111 +67,24 @@ def simulate_trade(df: pd.DataFrame, entry_idx: int, side: str,
 
         if side == "BUY":
             if low <= sl:
-                return {
-                    "result": "LOSS", "exit_price": sl, "exit_idx": i,
-                    "bars": i - entry_idx, "pnl": sl - entry_price,
-                }
+                return {"result": "LOSS", "exit_price": sl, "exit_idx": i,
+                        "bars": i - entry_idx, "pnl": sl - entry_price}
             if high >= tp:
-                return {
-                    "result": "WIN", "exit_price": tp, "exit_idx": i,
-                    "bars": i - entry_idx, "pnl": tp - entry_price,
-                }
-        else:  # SELL
+                return {"result": "WIN", "exit_price": tp, "exit_idx": i,
+                        "bars": i - entry_idx, "pnl": tp - entry_price}
+        else:
             if high >= sl:
-                return {
-                    "result": "LOSS", "exit_price": sl, "exit_idx": i,
-                    "bars": i - entry_idx, "pnl": entry_price - sl,
-                }
+                return {"result": "LOSS", "exit_price": sl, "exit_idx": i,
+                        "bars": i - entry_idx, "pnl": entry_price - sl}
             if low <= tp:
-                return {
-                    "result": "WIN", "exit_price": tp, "exit_idx": i,
-                    "bars": i - entry_idx, "pnl": entry_price - tp,
-                }
+                return {"result": "WIN", "exit_price": tp, "exit_idx": i,
+                        "bars": i - entry_idx, "pnl": entry_price - tp}
 
     last_bar = df.iloc[min(entry_idx + max_bars, len(df) - 1)]
     exit_price = float(last_bar["close"])
     pnl = (exit_price - entry_price) if side == "BUY" else (entry_price - exit_price)
-    return {
-        "result": "TIMEOUT", "exit_price": exit_price,
-        "exit_idx": entry_idx + max_bars,
-        "bars": max_bars, "pnl": pnl,
-    }
-
-
-# ══════════════════════════════════════════════════════════════
-#  اجرای بک‌تست کل سیستم
-# ══════════════════════════════════════════════════════════════
-def backtest_full_system(df_m5: pd.DataFrame, df_m15: pd.DataFrame) -> list:
-    """
-    برای هر کندل M5، پنجره M15 متناظر را پیدا کرده و
-    evaluate_all_signals را صدا می‌زند. سیگنال‌های خروجی شبیه‌سازی می‌شوند.
-    """
-    trades = []
-    start_idx = 100
-    end_idx = len(df_m5) - 100
-
-    if end_idx <= start_idx:
-        return trades
-
-    # تبدیل زمان‌ها به int64 (نانوثانیه) برای searchsorted ایمن
-    m15_times_ns = df_m15["datetime"].astype("int64").values
-    m5_times_ns = df_m5["datetime"].astype("int64").values
-
-    i = start_idx
-    while i < end_idx:
-        current_time_ns = int(m5_times_ns[i])
-
-        # پیدا کردن آخرین کندل M15 که زمانش <= current_time است
-        m15_positions = int(np.searchsorted(m15_times_ns, current_time_ns, side="right")) - 1
-        if m15_positions < 60:
-            i += 1
-            continue
-
-        # پنجره‌های داده تا این کندل
-        df_m5_window = df_m5.iloc[:i + 1].copy()
-        df_m15_window = df_m15.iloc[:m15_positions + 1].copy()
-
-        try:
-            signals = evaluate_all_signals(df_m5_window, df_m15_window)
-        except Exception as e:
-            print(f"⚠️ Error at idx {i}: {e}")
-            i += 1
-            continue
-
-        if not signals:
-            i += 1
-            continue
-
-        # انتخاب سیگنال با بالاترین اولویت (اول لیست)
-        signal = signals[0]
-
-        side = signal["side"]
-        entry = float(signal["entry"])
-        sl = float(signal["sl"])
-        tp = float(signal["tp"])
-
-        result = simulate_trade(df_m5, i, side, sl, tp, entry)
-
-        trades.append({
-            "strategy": signal["strategy"],
-            "side": side,
-            "entry": entry,
-            "sl": sl,
-            "tp": tp,
-            "idx": i,
-            "time": str(df_m5.iloc[i]["datetime"]),
-            "grade": signal.get("grade", "?"),
-            "rr": signal.get("rr", 0),
-            "adx": signal.get("adx", 0),
-            "rsi": signal.get("rsi", 0),
-            "atr": signal.get("atr", 0),
-            **result,
-        })
-
-        # پرش به بعد از بسته شدن معامله
-        i = result["exit_idx"] + 1
-
-    return trades
+    return {"result": "TIMEOUT", "exit_price": exit_price,
+            "exit_idx": entry_idx + max_bars, "bars": max_bars, "pnl": pnl}
 
 
 # ══════════════════════════════════════════════════════════════
@@ -167,12 +92,10 @@ def backtest_full_system(df_m5: pd.DataFrame, df_m15: pd.DataFrame) -> list:
 # ══════════════════════════════════════════════════════════════
 def calculate_stats(trades: list) -> dict:
     if not trades:
-        return {
-            "total": 0, "wins": 0, "losses": 0, "timeouts": 0,
-            "win_rate": 0, "total_pnl": 0, "profit_factor": 0,
-            "avg_win": 0, "avg_loss": 0, "best": 0, "worst": 0,
-            "max_drawdown": 0,
-        }
+        return {"total": 0, "wins": 0, "losses": 0, "timeouts": 0,
+                "win_rate": 0, "total_pnl": 0, "profit_factor": 0,
+                "avg_win": 0, "avg_loss": 0, "best": 0, "worst": 0,
+                "max_drawdown": 0}
 
     wins = [t for t in trades if t["result"] == "WIN"]
     losses = [t for t in trades if t["result"] == "LOSS"]
@@ -210,12 +133,125 @@ def calculate_stats(trades: list) -> dict:
     }
 
 
-def stats_by_strategy(trades: list) -> dict:
-    by_strat = {}
-    for t in trades:
-        s = t["strategy"]
-        by_strat.setdefault(s, []).append(t)
-    return {s: calculate_stats(ts) for s, ts in by_strat.items()}
+# ══════════════════════════════════════════════════════════════
+#  بک‌تست هر استراتژی به صورت جداگانه
+# ══════════════════════════════════════════════════════════════
+def backtest_single_strategy(df_m5, df_m15, strategy_name: str) -> list:
+    trades = []
+    start_idx = 100
+    end_idx = len(df_m5) - 100
+
+    if end_idx <= start_idx:
+        return trades
+
+    m15_times_ns = df_m15["datetime"].astype("int64").values
+    m5_times_ns = df_m5["datetime"].astype("int64").values
+
+    i = start_idx
+    while i < end_idx:
+        current_time_ns = int(m5_times_ns[i])
+        m15_positions = int(np.searchsorted(m15_times_ns, current_time_ns, side="right")) - 1
+
+        if m15_positions < 60:
+            i += 1
+            continue
+
+        df_m5_window = df_m5.iloc[:i + 1].copy()
+        df_m15_window = df_m15.iloc[:m15_positions + 1].copy()
+
+        signal = None
+        try:
+            if strategy_name == "TREND":
+                closed_m5 = df_m5_window.iloc[:-1]
+                setup = detect_trend_signal(closed_m5, df_m15=df_m15_window)
+                if setup:
+                    from src.config import compute_sl_tp
+                    price = float(closed_m5.iloc[-1]["close"])
+                    atr_ = float(closed_m5.iloc[-1]["atr"])
+                    sl, tp, sd, td, rr = compute_sl_tp(setup["direction"], price, atr_, strategy="TREND")
+                    if sl:
+                        signal = {"side": setup["direction"], "entry": price,
+                                  "sl": sl, "tp": tp, "rr": rr}
+            elif strategy_name == "MOMENTUM":
+                setup = detect_momentum_signal(df_m5_window, df_m15_window)
+                if setup:
+                    signal = {"side": setup["direction"], "entry": setup["entry"],
+                              "sl": setup["sl"], "tp": setup["tp"], "rr": setup["rr"]}
+            elif strategy_name == "TREND_HUNTER":
+                setup = detect_trend_hunter_signal(df_m5_window, df_m15_window)
+                if setup:
+                    signal = {"side": setup["direction"], "entry": setup["entry"],
+                              "sl": setup["sl"], "tp": setup["tp"], "rr": setup["rr"]}
+            elif strategy_name == "V6_STRUCTURE":
+                setup = detect_v6_signal(df_m5_window, df_m15_window)
+                if setup:
+                    closed_m5 = df_m5_window.iloc[:-1]
+                    price = float(closed_m5.iloc[-1]["close"])
+                    atr_ = float(closed_m5.iloc[-1]["atr"])
+                    if setup["direction"] == "BUY":
+                        sl_price = setup["local_low"] - (0.5 * atr_)
+                        tp_price = price + (price - sl_price) * 1.5
+                    else:
+                        sl_price = setup["local_high"] + (0.5 * atr_)
+                        tp_price = price - (sl_price - price) * 1.5
+                    signal = {"side": setup["direction"], "entry": price,
+                              "sl": sl_price, "tp": tp_price}
+            elif strategy_name == "NY_BREAKOUT":
+                setup = detect_ny_breakout_signal(df_m5_window)
+                if setup:
+                    closed_m5 = df_m5_window.iloc[:-1]
+                    price = float(closed_m5.iloc[-1]["close"])
+                    if setup["direction"] == "BUY":
+                        sl_price = setup["sl_candle_low"]
+                        tp_price = price + (price - sl_price) * 2.5
+                    else:
+                        sl_price = setup["sl_candle_high"]
+                        tp_price = price - (sl_price - price) * 2.5
+                    signal = {"side": setup["direction"], "entry": price,
+                              "sl": sl_price, "tp": tp_price}
+            elif strategy_name == "LIQ_SWEEP":
+                setup = detect_liquidity_sweep_signal(df_m5_window, df_m15_window)
+                if setup:
+                    signal = {"side": setup["direction"], "entry": setup["entry"],
+                              "sl": setup["sl"], "tp": setup["tp"], "rr": setup["rr"]}
+            elif strategy_name == "RANGE":
+                closed_m5 = df_m5_window.iloc[:-1]
+                rsi_series = closed_m5["rsi"]
+                price = float(closed_m5.iloc[-1]["close"])
+                atr_ = float(closed_m5.iloc[-1]["atr"])
+                adx_ = float(closed_m5.iloc[-1]["adx"])
+                if adx_ < 22:
+                    sell_setup = detect_double_top_sell(rsi_series, df=closed_m5)
+                    if sell_setup:
+                        sl = price + 1.0 * atr_
+                        tp = price - 1.5 * atr_
+                        signal = {"side": "SELL", "entry": price, "sl": sl, "tp": tp}
+                    else:
+                        buy_setup = detect_double_bottom_buy(rsi_series, df=closed_m5)
+                        if buy_setup:
+                            sl = price - 1.0 * atr_
+                            tp = price + 1.5 * atr_
+                            signal = {"side": "BUY", "entry": price, "sl": sl, "tp": tp}
+        except Exception:
+            signal = None
+
+        if signal:
+            result = simulate_trade(df_m5, i, signal["side"], signal["sl"], signal["tp"], signal["entry"])
+            trades.append({
+                "strategy": strategy_name,
+                "side": signal["side"],
+                "entry": signal["entry"],
+                "sl": signal["sl"],
+                "tp": signal["tp"],
+                "idx": i,
+                "time": str(df_m5.iloc[i]["datetime"]),
+                **result,
+            })
+            i = result["exit_idx"] + 1
+        else:
+            i += 1
+
+    return trades
 
 
 # ══════════════════════════════════════════════════════════════
@@ -223,10 +259,10 @@ def stats_by_strategy(trades: list) -> dict:
 # ══════════════════════════════════════════════════════════════
 def main():
     print("=" * 60)
-    print("🧪 GoldPro V2 — Full System Backtest")
+    print("🧪 GoldPro V2 — Per-Strategy Backtest")
     print("=" * 60)
 
-    lines = ["🧪 <b>GoldPro V2 — Full System Backtest</b>\n"]
+    lines = ["🧪 <b>GoldPro V2 — Per-Strategy Backtest</b>\n"]
     lines.append(f"📅 {datetime.utcnow().strftime('%Y-%m-%d %H:%M UTC')}\n")
 
     try:
@@ -237,49 +273,25 @@ def main():
         df_m5 = add_indicators(df_m5)
         df_m15 = add_indicators(df_m15)
 
-        print(f"  M5:  {len(df_m5)} کندل ({df_m5['datetime'].iloc[0]} تا {df_m5['datetime'].iloc[-1]})")
-        print(f"  M15: {len(df_m15)} کندل ({df_m15['datetime'].iloc[0]} تا {df_m15['datetime'].iloc[-1]})")
+        print(f"  M5:  {len(df_m5)} کندل")
+        print(f"  M15: {len(df_m15)} کندل")
 
-        print("\n🔍 در حال اجرای بک‌تست کل سیستم...")
-        trades = backtest_full_system(df_m5, df_m15)
+        strategies = ["TREND", "MOMENTUM", "TREND_HUNTER", "V6_STRUCTURE", "NY_BREAKOUT", "LIQ_SWEEP", "RANGE"]
+        all_results = {}
 
-        if not trades:
-            print("❌ هیچ معامله‌ای ثبت نشد.")
-            lines.append("❌ هیچ معامله‌ای ثبت نشد.")
-        else:
+        for strat in strategies:
+            print(f"\n🔍 تست {strat}...")
+            trades = backtest_single_strategy(df_m5, df_m15, strat)
             stats = calculate_stats(trades)
-            print("\n📈 نتایج کل سیستم (M5):")
-            print(f"  Total Trades:     {stats['total']}")
-            print(f"  Wins:             {stats['wins']}  ✅")
-            print(f"  Losses:           {stats['losses']}  ❌")
-            print(f"  Timeouts:         {stats['timeouts']}  ⏱")
-            print(f"  Win Rate:         {stats['win_rate']}%")
-            print(f"  Total PnL:        {stats['total_pnl']}")
-            print(f"  Profit Factor:    {stats['profit_factor']}")
-            print(f"  Avg Win:          {stats['avg_win']}")
-            print(f"  Avg Loss:         {stats['avg_loss']}")
-            print(f"  Best Trade:       {stats['best']}")
-            print(f"  Worst Trade:      {stats['worst']}")
-            print(f"  Max Drawdown:     {stats['max_drawdown']}")
+            all_results[strat] = stats
 
-            lines.append(f"📊 <b>کل سیستم (M5)</b>")
-            lines.append(f"🎯 معاملات: {stats['total']}")
-            lines.append(f"✅ برد: {stats['wins']} | ❌ باخت: {stats['losses']} | ⏱ تایم‌اوت: {stats['timeouts']}")
-            lines.append(f"💯 Win Rate: <b>{stats['win_rate']}%</b>")
-            lines.append(f"💰 PnL: {stats['total_pnl']}")
-            lines.append(f"📊 Profit Factor: <b>{stats['profit_factor']}</b>")
-            lines.append(f"📉 Max DD: {stats['max_drawdown']}")
+            print(f"  Trades: {stats['total']} | W: {stats['wins']} | L: {stats['losses']} | "
+                  f"WR: {stats['win_rate']}% | PnL: {stats['total_pnl']} | PF: {stats['profit_factor']}")
 
-            print("\n📊 آمار به تفکیک استراتژی:")
-            lines.append("\n📊 <b>به تفکیک استراتژی:</b>")
-
-            by_strat = stats_by_strategy(trades)
-            for strat, s in sorted(by_strat.items(), key=lambda x: -len(x[1])):
-                print(f"  {strat}: {s['wins']}W/{s['losses']}L | WR={s['win_rate']}% | PnL={s['total_pnl']} | PF={s['profit_factor']}")
-                lines.append(
-                    f"  <b>{strat}</b>: {s['wins']}W/{s['losses']}L | "
-                    f"WR={s['win_rate']}% | PnL={s['total_pnl']}"
-                )
+            lines.append(f"\n<b>{strat}</b>:")
+            lines.append(f"  Trades: {stats['total']} | W: {stats['wins']} | L: {stats['losses']}")
+            lines.append(f"  WR: {stats['win_rate']}% | PnL: {stats['total_pnl']} | PF: {stats['profit_factor']}")
+            lines.append(f"  MaxDD: {stats['max_drawdown']}")
 
         print("\n📨 Sending backtest report to Telegram...")
         send_telegram("\n".join(lines))
