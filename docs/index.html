@@ -21,6 +21,7 @@
   .subtitle { color: #8892b0; font-size: 0.95rem; }
   .status-bar { display: inline-block; padding: 6px 16px; background: rgba(0, 255, 100, 0.1); color: #4ade80; border: 1px solid rgba(74, 222, 128, 0.3); border-radius: 999px; font-size: 0.85rem; margin-top: 12px; }
   .status-bar.error { background: rgba(255, 80, 80, 0.1); color: #f87171; border-color: rgba(248, 113, 113, 0.3); }
+</style>
 <style>
   .price-card { background: linear-gradient(135deg, rgba(255, 215, 0, 0.12), rgba(255, 215, 0, 0.03)); border: 1px solid rgba(255, 215, 0, 0.3); border-radius: 16px; padding: 20px; margin-bottom: 20px; text-align: center; backdrop-filter: blur(10px); box-shadow: 0 8px 25px rgba(255, 215, 0, 0.1); }
   .price-label { font-size: 0.85rem; color: #8892b0; margin-bottom: 10px; }
@@ -31,6 +32,7 @@
   @keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.5; transform: scale(1.3); } }
   #live-clock { color: #ffd700; font-weight: 700; }
   #live-countdown { color: #4ade80; font-weight: 700; min-width: 22px; display: inline-block; text-align: center; }
+</style>
 <style>
   .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px; margin-bottom: 20px; }
   .stat { background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 215, 0, 0.15); border-radius: 14px; padding: 18px; text-align: center; transition: all 0.3s; cursor: pointer; }
@@ -54,6 +56,9 @@
   .strat-card.trend-hunter { border-top: 4px solid #f97316; }
   .strat-card.liq-sweep { border-top: 4px solid #e879f9; }
   .strat-card.momentum { border-top: 4px solid #2dd4bf; }
+  .strat-card.trend-hunter-rev { border-top: 4px solid #fb923c; }
+  .strat-card.v6-structure-rev { border-top: 4px solid #a78bfa; }
+  .strat-card.liq-sweep-rev { border-top: 4px solid #f472b6; }
   .strat-title { font-size: 0.9rem; font-weight: 800; margin-bottom: 8px; }
   .strat-wr { font-size: 1.5rem; font-weight: 800; margin-bottom: 4px; }
   .strat-detail { font-size: 0.75rem; color: #8892b0; }
@@ -65,6 +70,7 @@
   .grade-analysis-table .win-col { color: #4ade80; }
   .grade-analysis-table .loss-col { color: #f87171; }
   .grade-analysis-table .wr-col { font-weight: 800; }
+</style>
 <style>
   .card { background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 215, 0, 0.15); border-radius: 16px; padding: 24px; margin-bottom: 20px; }
   .card h2 { font-size: 1.2rem; color: #ffd700; margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid rgba(255, 215, 0, 0.15); }
@@ -92,10 +98,14 @@
   .badge.trend-hunter { background: rgba(249, 115, 22, 0.15); color: #f97316; border: 1px solid rgba(249, 115, 22, 0.3); }
   .badge.liq-sweep { background: rgba(232, 121, 249, 0.15); color: #e879f9; border: 1px solid rgba(232, 121, 249, 0.3); }
   .badge.momentum { background: rgba(45, 212, 191, 0.15); color: #2dd4bf; border: 1px solid rgba(45, 212, 191, 0.3); }
+  .badge.trend-hunter-rev { background: rgba(251, 146, 60, 0.15); color: #fb923c; border: 1px solid rgba(251, 146, 60, 0.3); }
+  .badge.v6-structure-rev { background: rgba(167, 139, 250, 0.15); color: #a78bfa; border: 1px solid rgba(167, 139, 250, 0.3); }
+  .badge.liq-sweep-rev { background: rgba(244, 114, 182, 0.15); color: #f472b6; border: 1px solid rgba(244, 114, 182, 0.3); }
   .badge.grade-A { background: rgba(255, 215, 0, 0.15); color: #ffd700; border: 1px solid rgba(255, 215, 0, 0.3); }
   .badge.grade-B { background: rgba(74, 222, 128, 0.15); color: #4ade80; border: 1px solid rgba(74, 222, 128, 0.3); }
   .badge.grade-C { background: rgba(251, 191, 36, 0.15); color: #fbbf24; border: 1px solid rgba(251, 191, 36, 0.3); }
   .badge.grade-D { background: rgba(248, 113, 113, 0.15); color: #f87171; border: 1px solid rgba(248, 113, 113, 0.3); }
+</style>
 <style>
   .empty { text-align: center; padding: 40px 20px; color: #8892b0; font-size: 0.95rem; }
   footer { text-align: center; padding: 30px 0; color: #4a5578; font-size: 0.85rem; }
@@ -263,9 +273,30 @@ function renderStats(history) {
   document.getElementById("profit-factor").textContent = pf;
   if (history[0]) document.getElementById("last-time").textContent = formatTime(history[0].sent_at);
 
-  const strategies = ["RANGE", "TREND", "CORRELATION", "ICHIMOKU", "NY_BREAKOUT", "V6_STRUCTURE", "TREND_HUNTER", "LIQ_SWEEP", "MOMENTUM"];
-  const names = { RANGE: "🔄 Range", TREND: "📈 Trend", CORRELATION: "📊 Correlation", ICHIMOKU: "☁️ Ichimoku", NY_BREAKOUT: "🗽 NY Breakout", V6_STRUCTURE: "🏗️ V6 Structure", TREND_HUNTER: "🎯 Trend Hunter", LIQ_SWEEP: "💧 Liq Sweep", MOMENTUM: "🚀 Momentum" };
-  const classes = { RANGE: "range", TREND: "trend", CORRELATION: "correlation", ICHIMOKU: "ichimoku", NY_BREAKOUT: "ny-breakout", V6_STRUCTURE: "v6-structure", TREND_HUNTER: "trend-hunter", LIQ_SWEEP: "liq-sweep", MOMENTUM: "momentum" };
+  const strategies = [
+    "RANGE", "TREND", "CORRELATION", "ICHIMOKU", "NY_BREAKOUT",
+    "V6_STRUCTURE", "TREND_HUNTER", "LIQ_SWEEP", "MOMENTUM",
+    "TREND_HUNTER_REV", "V6_STRUCTURE_REV", "LIQ_SWEEP_REV"
+  ];
+  const names = {
+    RANGE: "🔄 Range", TREND: "📈 Trend", CORRELATION: "📊 Correlation",
+    ICHIMOKU: "☁️ Ichimoku", NY_BREAKOUT: "🗽 NY Breakout",
+    V6_STRUCTURE: "🏗️ V6 Structure", TREND_HUNTER: "🎯 Trend Hunter",
+    LIQ_SWEEP: "💧 Liq Sweep", MOMENTUM: "🚀 Momentum",
+    TREND_HUNTER_REV: "🎯 Trend Hunter (REV)",
+    V6_STRUCTURE_REV: "🏗️ V6 Structure (REV)",
+    LIQ_SWEEP_REV: "💧 Liq Sweep (REV)"
+  };
+  const classes = {
+    RANGE: "range", TREND: "trend", CORRELATION: "correlation",
+    ICHIMOKU: "ichimoku", NY_BREAKOUT: "ny-breakout",
+    V6_STRUCTURE: "v6-structure", TREND_HUNTER: "trend-hunter",
+    LIQ_SWEEP: "liq-sweep", MOMENTUM: "momentum",
+    TREND_HUNTER_REV: "trend-hunter-rev",
+    V6_STRUCTURE_REV: "v6-structure-rev",
+    LIQ_SWEEP_REV: "liq-sweep-rev"
+  };
+
   let stratHtml = "";
   strategies.forEach(strat => {
     const trades = history.filter(t => (t.strategy || "RANGE") === strat);
@@ -314,24 +345,32 @@ function renderStats(history) {
     }
   }
 }
+function getStrategyBadge(strategy) {
+  const map = {
+    RANGE: '<span class="badge range">🔄 Range</span>',
+    TREND: '<span class="badge trend">📈 Trend</span>',
+    CORRELATION: '<span class="badge correlation">📊 Correlation</span>',
+    ICHIMOKU: '<span class="badge ichimoku">☁️ Ichimoku</span>',
+    NY_BREAKOUT: '<span class="badge ny-breakout">🗽 NY Breakout</span>',
+    V6_STRUCTURE: '<span class="badge v6-structure">🏗️ V6 Structure</span>',
+    TREND_HUNTER: '<span class="badge trend-hunter">🎯 Trend Hunter</span>',
+    LIQ_SWEEP: '<span class="badge liq-sweep">💧 Liq Sweep</span>',
+    MOMENTUM: '<span class="badge momentum">🚀 Momentum</span>',
+    TREND_HUNTER_REV: '<span class="badge trend-hunter-rev">🎯 Trend Hunter (REV)</span>',
+    V6_STRUCTURE_REV: '<span class="badge v6-structure-rev">🏗️ V6 Structure (REV)</span>',
+    LIQ_SWEEP_REV: '<span class="badge liq-sweep-rev">💧 Liq Sweep (REV)</span>'
+  };
+  return map[strategy] || '<span class="badge range">🔄 Range</span>';
+}
 
 function renderTable(history) {
   if (!history.length) { document.getElementById("table-wrap").innerHTML = '<div class="empty">📭 هنوز سیگنالی ثبت نشده</div>'; return; }
   let html = `<table><thead><tr><th>زمان</th><th>استراتژی</th><th>نوع</th><th>کیفیت</th><th>نتیجه</th><th class="hide-mobile">ورود</th></tr></thead><tbody>`;
   history.forEach((t, i) => {
     const strategy = t.strategy || "RANGE";
-    let strategyHtml = '<span class="badge range">🔄 Range</span>';
-    if (strategy === "TREND") strategyHtml = '<span class="badge trend">📈 Trend</span>';
-    if (strategy === "CORRELATION") strategyHtml = '<span class="badge correlation">📊 Correlation</span>';
-    if (strategy === "ICHIMOKU") strategyHtml = '<span class="badge ichimoku">☁️ Ichimoku</span>';
-    if (strategy === "NY_BREAKOUT") strategyHtml = '<span class="badge ny-breakout">🗽 NY Breakout</span>';
-    if (strategy === "V6_STRUCTURE") strategyHtml = '<span class="badge v6-structure">🏗️ V6 Structure</span>';
-    if (strategy === "TREND_HUNTER") strategyHtml = '<span class="badge trend-hunter">🎯 Trend Hunter</span>';
-    if (strategy === "LIQ_SWEEP") strategyHtml = '<span class="badge liq-sweep">💧 Liq Sweep</span>';
-    if (strategy === "MOMENTUM") strategyHtml = '<span class="badge momentum">🚀 Momentum</span>';
     let gradeHtml = "—";
     if (t.quality && t.quality.grade) { const g = t.quality.grade; gradeHtml = `<span class="badge grade-${g}">${t.quality.score} ${g}</span>`; }
-    html += `<tr onclick="showDetails(${i})"><td>${formatTime(t.sent_at)}</td><td>${strategyHtml}</td><td><span class="badge ${t.side === 'BUY' ? 'buy' : 'sell'}">${t.side}</span></td><td>${gradeHtml}</td><td>${getResultBadge(t.result)}</td><td class="hide-mobile">${t.entry || '—'}</td></tr>`;
+    html += `<tr onclick="showDetails(${i})"><td>${formatTime(t.sent_at)}</td><td>${getStrategyBadge(strategy)}</td><td><span class="badge ${t.side === 'BUY' ? 'buy' : 'sell'}">${t.side}</span></td><td>${gradeHtml}</td><td>${getResultBadge(t.result)}</td><td class="hide-mobile">${t.entry || '—'}</td></tr>`;
   });
   document.getElementById("table-wrap").innerHTML = html + "</tbody></table>";
 }
@@ -357,15 +396,21 @@ function showDetails(index) {
   const t = currentHistory[index];
   if (!t) return;
   const strategy = t.strategy || "RANGE";
-  let strategyLabel = "🔄 Range (RSI)";
-  if (strategy === "TREND") strategyLabel = "📈 Trend (EMA+MACD)";
-  if (strategy === "CORRELATION") strategyLabel = "📊 Correlation (DXY)";
-  if (strategy === "ICHIMOKU") strategyLabel = "☁️ Ichimoku";
-  if (strategy === "NY_BREAKOUT") strategyLabel = "🗽 NY Breakout";
-  if (strategy === "V6_STRUCTURE") strategyLabel = "🏗️ V6 Structure";
-  if (strategy === "TREND_HUNTER") strategyLabel = "🎯 Trend Hunter";
-  if (strategy === "LIQ_SWEEP") strategyLabel = "💧 Liquidity Sweep (RSI)";
-  if (strategy === "MOMENTUM") strategyLabel = "🚀 Momentum (EMA+ATR)";
+  const labels = {
+    RANGE: "🔄 Range (RSI)",
+    TREND: "📈 Trend (EMA+MACD)",
+    CORRELATION: "📊 Correlation (DXY)",
+    ICHIMOKU: "☁️ Ichimoku",
+    NY_BREAKOUT: "🗽 NY Breakout",
+    V6_STRUCTURE: "🏗️ V6 Structure",
+    TREND_HUNTER: "🎯 Trend Hunter",
+    LIQ_SWEEP: "💧 Liquidity Sweep (RSI)",
+    MOMENTUM: "🚀 Momentum (EMA+ATR)",
+    TREND_HUNTER_REV: "🎯 Trend Hunter (REV - معکوس)",
+    V6_STRUCTURE_REV: "🏗️ V6 Structure (REV - معکوس)",
+    LIQ_SWEEP_REV: "💧 Liq Sweep (REV - معکوس)"
+  };
+  let strategyLabel = labels[strategy] || strategy;
   let qualityHtml = "";
   if (t.quality) { const q = t.quality; const gradeEmoji = {A: "🏆", B: "✅", C: "⚠️", D: "🚫"}[q.grade] || "❔"; qualityHtml = `<div class="modal-section"><h4>⭐ کیفیت سیگنال</h4><div class="result-box ${q.grade === 'A' || q.grade === 'B' ? 'win' : 'open'}" style="font-size: 1.1rem; padding: 12px;">${gradeEmoji} امتیاز: ${q.score}/100 — گرید: ${q.grade}</div></div>`; }
   const rr = t.rr ? ` (R:R 1:${t.rr})` : "";
@@ -373,20 +418,27 @@ function showDetails(index) {
   document.getElementById("modal-content").innerHTML = `<div class="modal-header"><div class="badge ${t.side === 'BUY' ? 'buy' : 'sell'}" style="font-size: 1.2rem; margin-bottom: 8px;">${t.side} — ${t.timeframe || ''}</div><div class="badge ${strategy.toLowerCase().replace('_','-')}" style="margin-bottom: 12px;">${strategyLabel}</div><h3>${t.result ? getResultBadge(t.result) : '⏳ در جریان'}</h3><div class="time">${formatTime(t.sent_at, true)}</div></div>${t.result ? `<div class="modal-section"><div class="result-box ${t.result.toLowerCase()}">${t.result === 'WIN' ? '🏆' : '❌'} ${t.result} ${t.pnl ? `(${t.pnl > 0 ? '+' : ''}${t.pnl})` : ''}</div></div>` : ''}${qualityHtml}${pricesHtml}<div class="modal-section"><h4>📝 دلیل سیگنال</h4><div style="color: #8892b0; font-size: 0.9rem; padding: 12px; background: rgba(255,255,255,0.03); border-radius: 8px;">${t.reason || '—'}</div></div>`;
   document.getElementById("modal").classList.add("active");
 }
-
 function closeModal(e) { if (!e || e.target.id === "modal" || e.target.classList.contains("modal-close")) { document.getElementById("modal").classList.remove("active"); } }
 
 function showStrategyList(strategy) {
-  const names = { RANGE: "🔄 Range", TREND: "📈 Trend", CORRELATION: "📊 Correlation", ICHIMOKU: "☁️ Ichimoku", NY_BREAKOUT: "🗽 NY Breakout", V6_STRUCTURE: "🏗️ V6 Structure", TREND_HUNTER: "🎯 Trend Hunter", LIQ_SWEEP: "💧 Liq Sweep", MOMENTUM: "🚀 Momentum" };
+  const names = {
+    RANGE: "🔄 Range", TREND: "📈 Trend", CORRELATION: "📊 Correlation",
+    ICHIMOKU: "☁️ Ichimoku", NY_BREAKOUT: "🗽 NY Breakout",
+    V6_STRUCTURE: "🏗️ V6 Structure", TREND_HUNTER: "🎯 Trend Hunter",
+    LIQ_SWEEP: "💧 Liq Sweep", MOMENTUM: "🚀 Momentum",
+    TREND_HUNTER_REV: "🎯 Trend Hunter (REV)",
+    V6_STRUCTURE_REV: "🏗️ V6 Structure (REV)",
+    LIQ_SWEEP_REV: "💧 Liq Sweep (REV)"
+  };
   document.getElementById("list-modal-title").textContent = `سیگنال‌های ${names[strategy] || strategy}`;
-  
+
   const filtered = currentHistory.filter(t => (t.strategy || "RANGE") === strategy);
   const container = document.getElementById("list-modal-content");
-  
+
   const grades = ["A", "B", "C", "D", "UNKNOWN"];
   let gradeHtml = `<div style="margin-bottom: 20px;"><h4 style="color: #ffd700; margin-bottom: 10px;">📊 تحلیل گرید این استراتژی</h4><table class="grade-analysis-table"><thead><tr><th>گرید</th><th>تعداد کل</th><th>برد (WIN)</th><th>باخت (LOSS)</th><th>در جریان</th><th>نرخ برد</th><th>سود کل</th></tr></thead><tbody>`;
   let hasGradeData = false;
-  
+
   grades.forEach(g => {
     const gTrades = filtered.filter(t => (t.quality && t.quality.grade === g) || (t.grade === g));
     if (gTrades.length === 0) return;
@@ -410,7 +462,7 @@ function showStrategyList(strategy) {
     </tr>`;
   });
   gradeHtml += `</tbody></table></div>`;
-  
+
   if (!hasGradeData) {
     gradeHtml = `<div class="empty" style="padding: 10px;">📭 داده‌ای برای تحلیل گرید این استراتژی وجود ندارد</div>`;
   }
@@ -420,22 +472,13 @@ function showStrategyList(strategy) {
   } else {
     let listHtml = `<table style="width:100%;"><thead><tr><th>زمان</th><th>استراتژی</th><th>نوع</th><th>نتیجه</th><th>ورود</th></tr></thead><tbody>`;
     filtered.forEach((t, i) => {
-      let strategyHtml = '<span class="badge range">🔄</span>';
-      if (strategy === "TREND") strategyHtml = '<span class="badge trend">📈</span>';
-      if (strategy === "CORRELATION") strategyHtml = '<span class="badge correlation">📊</span>';
-      if (strategy === "ICHIMOKU") strategyHtml = '<span class="badge ichimoku">☁️</span>';
-      if (strategy === "NY_BREAKOUT") strategyHtml = '<span class="badge ny-breakout">🗽</span>';
-      if (strategy === "V6_STRUCTURE") strategyHtml = '<span class="badge v6-structure">🏗️</span>';
-      if (strategy === "TREND_HUNTER") strategyHtml = '<span class="badge trend-hunter">🎯</span>';
-      if (strategy === "LIQ_SWEEP") strategyHtml = '<span class="badge liq-sweep">💧</span>';
-      if (strategy === "MOMENTUM") strategyHtml = '<span class="badge momentum">🚀</span>';
-      listHtml += `<tr onclick="showDetailsFromList(${currentHistory.indexOf(t)})"><td>${formatTime(t.sent_at)}</td><td>${strategyHtml}</td><td><span class="badge ${t.side === 'BUY' ? 'buy' : 'sell'}">${t.side}</span></td><td>${getResultBadge(t.result)}</td><td>${t.entry || '—'}</td></tr>`;
+      listHtml += `<tr onclick="showDetailsFromList(${currentHistory.indexOf(t)})"><td>${formatTime(t.sent_at)}</td><td>${getStrategyBadge(strategy)}</td><td><span class="badge ${t.side === 'BUY' ? 'buy' : 'sell'}">${t.side}</span></td><td>${getResultBadge(t.result)}</td><td>${t.entry || '—'}</td></tr>`;
     });
     listHtml += `</tbody></table>`;
-    
+
     container.innerHTML = gradeHtml + `<h4 style="color: #ffd700; margin-bottom: 10px;">📋 لیست سیگنال‌ها</h4>` + listHtml;
   }
-  
+
   document.getElementById("list-modal").classList.add("active");
 }
 
@@ -451,16 +494,7 @@ function renderListContent(trades) {
   let html = `<table style="width:100%;"><thead><tr><th>زمان</th><th>استراتژی</th><th>نوع</th><th>نتیجه</th><th>ورود</th></tr></thead><tbody>`;
   trades.forEach((t, i) => {
     const strategy = t.strategy || "RANGE";
-    let strategyHtml = '<span class="badge range">🔄</span>';
-    if (strategy === "TREND") strategyHtml = '<span class="badge trend">📈</span>';
-    if (strategy === "CORRELATION") strategyHtml = '<span class="badge correlation">📊</span>';
-    if (strategy === "ICHIMOKU") strategyHtml = '<span class="badge ichimoku">☁️</span>';
-    if (strategy === "NY_BREAKOUT") strategyHtml = '<span class="badge ny-breakout">🗽</span>';
-    if (strategy === "V6_STRUCTURE") strategyHtml = '<span class="badge v6-structure">🏗️</span>';
-    if (strategy === "TREND_HUNTER") strategyHtml = '<span class="badge trend-hunter">🎯</span>';
-    if (strategy === "LIQ_SWEEP") strategyHtml = '<span class="badge liq-sweep">💧</span>';
-    if (strategy === "MOMENTUM") strategyHtml = '<span class="badge momentum">🚀</span>';
-    html += `<tr onclick="showDetailsFromList(${currentHistory.indexOf(t)})"><td>${formatTime(t.sent_at)}</td><td>${strategyHtml}</td><td><span class="badge ${t.side === 'BUY' ? 'buy' : 'sell'}">${t.side}</span></td><td>${getResultBadge(t.result)}</td><td>${t.entry || '—'}</td></tr>`;
+    html += `<tr onclick="showDetailsFromList(${currentHistory.indexOf(t)})"><td>${formatTime(t.sent_at)}</td><td>${getStrategyBadge(strategy)}</td><td><span class="badge ${t.side === 'BUY' ? 'buy' : 'sell'}">${t.side}</span></td><td>${getResultBadge(t.result)}</td><td>${t.entry || '—'}</td></tr>`;
   });
   container.innerHTML = html + "</tbody></table>";
 }
