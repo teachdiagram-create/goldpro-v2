@@ -1,6 +1,6 @@
 """
-GoldPro V2 — Per-Strategy Backtest + Reverse Logic Test
-تست استراتژی‌های فعال + تست معکوس‌سازی برای استراتژی‌های ضررده
+GoldPro V2 — Per-Strategy Backtest + Reverse Test (including LIQ_SWEEP)
+تست استراتژی‌های فعال + تست معکوس برای LIQ_SWEEP
 """
 import requests
 import pandas as pd
@@ -10,7 +10,7 @@ from datetime import datetime
 from src.config import TWELVEDATA_KEY, SYMBOL, STRATEGY_PARAMS
 from src.indicators import add_indicators
 from src.telegram_bot import send_telegram
-from src.signal_logic import ENABLED_STRATEGIES, STRATEGY_PRIORITY
+from src.signal_logic import ENABLED_STRATEGIES
 
 from src.strategy import (
     detect_double_top_sell,
@@ -108,31 +108,20 @@ def calculate_stats(trades):
     }
 
 
-def reverse_signal(signal: dict, price: float, atr_: float) -> dict:
-    """
-    معکوس کردن سیگنال:
-    - BUY → SELL و SELL → BUY
-    - SL و TP به طور متقارن معکوس می‌شوند تا ساختار ریسک/ریوارد حفظ شود
-    """
+def reverse_signal(signal: dict) -> dict:
     if not signal:
         return None
     new_side = "SELL" if signal["side"] == "BUY" else "BUY"
     sl_dist = signal.get("sl_distance", abs(signal["sl"] - signal["entry"]))
     tp_dist = signal.get("tp_distance", abs(signal["tp"] - signal["entry"]))
-
     if new_side == "SELL":
         new_sl = signal["entry"] + sl_dist
         new_tp = signal["entry"] - tp_dist
     else:
         new_sl = signal["entry"] - sl_dist
         new_tp = signal["entry"] + tp_dist
-
-    return {
-        "side": new_side,
-        "entry": signal["entry"],
-        "sl": round(new_sl, 2),
-        "tp": round(new_tp, 2),
-    }
+    return {"side": new_side, "entry": signal["entry"],
+            "sl": round(new_sl, 2), "tp": round(new_tp, 2)}
 
 
 def backtest_single_strategy(df_m5, df_m15, strategy_name: str, reverse: bool = False) -> list:
@@ -213,8 +202,7 @@ def backtest_single_strategy(df_m5, df_m15, strategy_name: str, reverse: bool = 
             signal = None
 
         if signal and reverse:
-            # معکوس کردن سیگنال
-            signal = reverse_signal(signal, signal["entry"], 0)
+            signal = reverse_signal(signal)
 
         if signal:
             result = simulate_trade(df_m5, i, signal["side"], signal["sl"], signal["tp"], signal["entry"])
@@ -236,12 +224,11 @@ def backtest_single_strategy(df_m5, df_m15, strategy_name: str, reverse: bool = 
 
 def main():
     print("=" * 60)
-    print("🧪 GoldPro V2 — Per-Strategy + Reverse Test")
+    print("🧪 GoldPro V2 — Per-Strategy + Reverse Test (LIQ_SWEEP)")
     print("=" * 60)
 
     lines = ["🧪 <b>GoldPro V2 — Per-Strategy + Reverse Test</b>\n"]
     lines.append(f"📅 {datetime.utcnow().strftime('%Y-%m-%d %H:%M UTC')}\n")
-    lines.append(f"🎯 استراتژی‌های فعال: {', '.join(sorted(ENABLED_STRATEGIES))}\n")
 
     try:
         print("📥 دریافت داده M5 و M15...")
@@ -252,23 +239,23 @@ def main():
         print(f"  M5:  {len(df_m5)} کندل")
         print(f"  M15: {len(df_m15)} کندل")
 
-        # استراتژی‌های فعال (عادی)
-        active = sorted(ENABLED_STRATEGIES)
-        # استراتژی‌های غیرفعال که تست معکوس می‌شوند
-        reverse_test = ["TREND_HUNTER", "V6_STRUCTURE"]
+        # تست‌های عادی
+        normal_tests = ["RANGE", "LIQ_SWEEP"]
+        # تست‌های معکوس
+        reverse_tests = ["LIQ_SWEEP", "TREND_HUNTER", "V6_STRUCTURE"]
 
-        for strat in active:
+        for strat in normal_tests:
             print(f"\n🔍 تست عادی {strat}...")
             trades = backtest_single_strategy(df_m5, df_m15, strat, reverse=False)
             stats = calculate_stats(trades)
             print(f"  Trades: {stats['total']} | W: {stats['wins']} | L: {stats['losses']} | "
                   f"WR: {stats['win_rate']}% | PnL: {stats['total_pnl']} | PF: {stats['profit_factor']}")
-            lines.append(f"\n<b>{strat}</b>:")
+            lines.append(f"\n<b>{strat} (NORMAL)</b>:")
             lines.append(f"  Trades: {stats['total']} | W: {stats['wins']} | L: {stats['losses']}")
             lines.append(f"  WR: {stats['win_rate']}% | PnL: {stats['total_pnl']} | PF: {stats['profit_factor']}")
             lines.append(f"  MaxDD: {stats['max_drawdown']}")
 
-        for strat in reverse_test:
+        for strat in reverse_tests:
             print(f"\n🔄 تست معکوس {strat}...")
             trades = backtest_single_strategy(df_m5, df_m15, strat, reverse=True)
             stats = calculate_stats(trades)
