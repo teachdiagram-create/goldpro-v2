@@ -18,23 +18,20 @@ from src.strategy_trend_hunter import detect_trend_hunter_signal
 from src.strategy_liquidity_sweep import detect_liquidity_sweep_signal
 from src.strategy_momentum import detect_momentum_signal
 
-# ─── استراتژی‌های فعال (موقتاً غیرفعال‌شده‌ها حذف شده‌اند) ───
+# ─── استراتژی‌های فعال ───
 ENABLED_STRATEGIES = {
-    "TREND_HUNTER",
     "RANGE",
-    "V6_STRUCTURE",
     "LIQ_SWEEP",
-    # "TREND",         # غیرفعال موقت (PnL -57.66)
-    # "MOMENTUM",      # غیرفعال موقت (PnL -39.45)
-    # "NY_BREAKOUT",   # غیرفعال موقت (PnL -24.07)
+    # "TREND_HUNTER",   # غیرفعال موقت (PnL -7.72)
+    # "V6_STRUCTURE",   # غیرفعال موقت (PnL -31.64)
+    # "TREND",          # غیرفعال
+    # "MOMENTUM",       # غیرفعال
+    # "NY_BREAKOUT",    # غیرفعال
 }
 
-# اولویت استراتژی‌های فعال
 STRATEGY_PRIORITY = {
-    "TREND_HUNTER": 1,
-    "V6_STRUCTURE": 2,
-    "LIQ_SWEEP": 3,
-    "RANGE": 4,
+    "LIQ_SWEEP": 1,
+    "RANGE": 2,
 }
 
 
@@ -78,8 +75,8 @@ def _compute_quality(
         "MOMENTUM": 20,
         "TREND_HUNTER": 25,
         "NY_BREAKOUT": 20,
-        "V6_STRUCTURE": 15,   # کاهش یافت
-        "LIQ_SWEEP": 15,      # کاهش یافت
+        "V6_STRUCTURE": 15,
+        "LIQ_SWEEP": 15,
         "RANGE": 15,
     }
     adx_min = adx_min_map.get(strategy, 20)
@@ -216,93 +213,12 @@ def evaluate_all_signals(df_m5, df_m15, df_dxy_m5=None, df_dxy_m15=None):
 
     all_signals = []
 
-    # ─── V6 STRUCTURE (فعال) ───
-    if "V6_STRUCTURE" in ENABLED_STRATEGIES:
-        v6_signal = detect_v6_signal(df_m5, df_m15)
-        if v6_signal:
-            side = v6_signal["direction"]
-            if side == "BUY":
-                sl_price = v6_signal["local_low"] - (0.5 * atr_)
-                sl_dist = price - sl_price
-                if 1.0 <= sl_dist <= 15.0:
-                    tp_dist = sl_dist * 1.5
-                    tp = round(price + tp_dist, 2)
-                    sl = round(sl_price, 2)
-                    rr = round(tp_dist / sl_dist, 2)
-                    if rr >= 1.5:
-                        q = _compute_quality(adx_, atr_, rsi_, side, "V6_STRUCTURE")
-                        all_signals.append({
-                            **base,
-                            "signal_id": _make_signal_id("V6", timestamp_id, side),
-                            "side": side,
-                            "entry": round(price, 2),
-                            "sl": sl,
-                            "tp": tp,
-                            "sl_distance": round(sl_dist, 2),
-                            "tp_distance": round(tp_dist, 2),
-                            "rr": rr,
-                            "strategy": "V6_STRUCTURE",
-                            "quality": q,
-                            "grade": q["grade"],
-                            "reason": _build_reason(v6_signal, side, "V6_STRUCTURE"),
-                            "valid": True,
-                        })
-            else:
-                sl_price = v6_signal["local_high"] + (0.5 * atr_)
-                sl_dist = sl_price - price
-                if 1.0 <= sl_dist <= 15.0:
-                    tp_dist = sl_dist * 1.5
-                    tp = round(price - tp_dist, 2)
-                    sl = round(sl_price, 2)
-                    rr = round(tp_dist / sl_dist, 2)
-                    if rr >= 1.5:
-                        q = _compute_quality(adx_, atr_, rsi_, side, "V6_STRUCTURE")
-                        all_signals.append({
-                            **base,
-                            "signal_id": _make_signal_id("V6", timestamp_id, side),
-                            "side": side,
-                            "entry": round(price, 2),
-                            "sl": sl,
-                            "tp": tp,
-                            "sl_distance": round(sl_dist, 2),
-                            "tp_distance": round(tp_dist, 2),
-                            "rr": rr,
-                            "strategy": "V6_STRUCTURE",
-                            "quality": q,
-                            "grade": q["grade"],
-                            "reason": _build_reason(v6_signal, side, "V6_STRUCTURE"),
-                            "valid": True,
-                        })
-
-    # ─── TREND HUNTER (فعال) ───
-    if "TREND_HUNTER" in ENABLED_STRATEGIES:
-        th_signal = detect_trend_hunter_signal(df_m5, df_m15)
-        if th_signal:
-            side = th_signal["direction"]
-            q = _compute_quality(adx_, atr_, rsi_, side, "TREND_HUNTER")
-            all_signals.append({
-                **base,
-                "signal_id": _make_signal_id("TH", timestamp_id, side),
-                "side": side,
-                "entry": round(price, 2),
-                "sl": th_signal["sl"],
-                "tp": th_signal["tp"],
-                "sl_distance": th_signal["sl_distance"],
-                "tp_distance": th_signal["tp_distance"],
-                "rr": th_signal["rr"],
-                "strategy": "TREND_HUNTER",
-                "quality": q,
-                "grade": q["grade"],
-                "reason": _build_reason(th_signal, side, "TREND_HUNTER"),
-                "valid": True,
-            })
-
-    # ─── LIQUIDITY SWEEP (فعال) ───
+    # ─── LIQUIDITY SWEEP ───
     if "LIQ_SWEEP" in ENABLED_STRATEGIES:
         liq_signal = detect_liquidity_sweep_signal(df_m5, df_m15)
         if liq_signal:
             side = liq_signal["direction"]
-            q = _compute_quality(adx_, atr_, rsi_, side, "LIQ_SWEEP")
+            q = _compute_quality(adx_, atr_, rsi_, side, "LIQ_SWEEP", liq_signal.get("divergence", False))
             all_signals.append({
                 **base,
                 "signal_id": _make_signal_id("LIQ", timestamp_id, side),
@@ -320,17 +236,15 @@ def evaluate_all_signals(df_m5, df_m15, df_dxy_m5=None, df_dxy_m15=None):
                 "valid": True,
             })
 
-    # ─── RANGE (فعال، ADX تا ۲۵) ───
+    # ─── RANGE ───
     if "RANGE" in ENABLED_STRATEGIES:
         range_params = STRATEGY_PARAMS.get("RANGE", {})
-        range_adx_max = 25  # افزایش از ۲۲ به ۲۵ برای سیگنال‌های بیشتر
+        range_adx_max = 25
         if adx_ < range_adx_max:
             sell_setup = detect_double_top_sell(rsi_series_m5, df=closed_m5)
             if sell_setup:
                 sl, tp, sd, td, rr = compute_sl_tp(
-                    "SELL",
-                    price,
-                    atr_,
+                    "SELL", price, atr_,
                     sl_mult_override=range_params.get("sl_atr_mult", 1.0),
                     tp_mult_override=range_params.get("tp_atr_mult", 1.5),
                 )
@@ -357,9 +271,7 @@ def evaluate_all_signals(df_m5, df_m15, df_dxy_m5=None, df_dxy_m15=None):
             buy_setup = detect_double_bottom_buy(rsi_series_m5, df=closed_m5)
             if buy_setup:
                 sl, tp, sd, td, rr = compute_sl_tp(
-                    "BUY",
-                    price,
-                    atr_,
+                    "BUY", price, atr_,
                     sl_mult_override=range_params.get("sl_atr_mult", 1.0),
                     tp_mult_override=range_params.get("tp_atr_mult", 1.5),
                 )
