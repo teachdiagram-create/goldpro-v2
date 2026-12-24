@@ -22,16 +22,18 @@ from src.strategy_momentum import detect_momentum_signal
 ENABLED_STRATEGIES = {
     "RANGE",
     "LIQ_SWEEP",
-    # "TREND_HUNTER",   # غیرفعال موقت (PnL -7.72)
-    # "V6_STRUCTURE",   # غیرفعال موقت (PnL -31.64)
-    # "TREND",          # غیرفعال
-    # "MOMENTUM",       # غیرفعال
-    # "NY_BREAKOUT",    # غیرفعال
+    "TREND_HUNTER_REV",   # معکوس‌شده
+    "V6_STRUCTURE_REV",   # معکوس‌شده
+    # "TREND",            # غیرفعال
+    # "MOMENTUM",         # غیرفعال
+    # "NY_BREAKOUT",      # غیرفعال
 }
 
 STRATEGY_PRIORITY = {
-    "LIQ_SWEEP": 1,
-    "RANGE": 2,
+    "TREND_HUNTER_REV": 1,
+    "V6_STRUCTURE_REV": 2,
+    "LIQ_SWEEP": 3,
+    "RANGE": 4,
 }
 
 
@@ -58,6 +60,36 @@ def _make_signal_id(prefix: str, timestamp_id: str, side: str) -> str:
     return f"{prefix}-{side_char}-{timestamp_id}"
 
 
+def _reverse_signal_dict(signal: dict, side_key: str = "direction") -> dict:
+    """معکوس کردن جهت سیگنال و جابجایی SL/TP به صورت متقارن"""
+    if not signal:
+        return None
+    orig_side = signal.get(side_key, signal.get("side"))
+    new_side = "SELL" if orig_side == "BUY" else "BUY"
+
+    if "entry" in signal:
+        entry = float(signal["entry"])
+        sl = float(signal["sl"])
+        tp = float(signal["tp"])
+        sl_dist = abs(entry - sl)
+        tp_dist = abs(entry - tp)
+        if new_side == "SELL":
+            new_sl = round(entry + sl_dist, 2)
+            new_tp = round(entry - tp_dist, 2)
+        else:
+            new_sl = round(entry - sl_dist, 2)
+            new_tp = round(entry + tp_dist, 2)
+        out = dict(signal)
+        out["direction"] = new_side
+        out["sl"] = new_sl
+        out["tp"] = new_tp
+        return out
+    # اگر entry/sl/tp نداشت، فقط جهت را عوض کن
+    out = dict(signal)
+    out[side_key] = new_side
+    return out
+
+
 def _compute_quality(
     adx_val: float,
     atr_val: float,
@@ -74,8 +106,10 @@ def _compute_quality(
         "TREND": 22,
         "MOMENTUM": 20,
         "TREND_HUNTER": 25,
+        "TREND_HUNTER_REV": 25,
         "NY_BREAKOUT": 20,
         "V6_STRUCTURE": 15,
+        "V6_STRUCTURE_REV": 15,
         "LIQ_SWEEP": 15,
         "RANGE": 15,
     }
@@ -165,9 +199,9 @@ def _build_reason(setup: dict, side: str, strategy: str) -> str:
         return "EMA Cross + MACD"
     elif strategy == "NY_BREAKOUT":
         return f"NY ORB {side}: Range {setup.get('range_low')}-{setup.get('range_high')}"
-    elif strategy == "V6_STRUCTURE":
+    elif strategy in ("V6_STRUCTURE", "V6_STRUCTURE_REV"):
         return f"V6 Structure {side}: Trend {setup.get('structure_trend')}"
-    elif strategy == "TREND_HUNTER":
+    elif strategy in ("TREND_HUNTER", "TREND_HUNTER_REV"):
         return f"Trend Hunter {side}: Strong trend + Pullback"
     elif strategy == "LIQ_SWEEP":
         return f"Liquidity Sweep {side}: Session boundary + RSI divergence"
@@ -213,7 +247,90 @@ def evaluate_all_signals(df_m5, df_m15, df_dxy_m5=None, df_dxy_m15=None):
 
     all_signals = []
 
-    # ─── LIQUIDITY SWEEP ───
+    # ─── TREND_HUNTER_REV (معکوس‌شده) ───
+    if "TREND_HUNTER_REV" in ENABLED_STRATEGIES:
+        th_signal = detect_trend_hunter_signal(df_m5, df_m15)
+        if th_signal:
+            th_signal = _reverse_signal_dict(th_signal, "direction")
+            side = th_signal["direction"]
+            q = _compute_quality(adx_, atr_, rsi_, side, "TREND_HUNTER_REV")
+            all_signals.append({
+                **base,
+                "signal_id": _make_signal_id("THR", timestamp_id, side),
+                "side": side,
+                "entry": round(price, 2),
+                "sl": th_signal["sl"],
+                "tp": th_signal["tp"],
+                "sl_distance": th_signal["sl_distance"],
+                "tp_distance": th_signal["tp_distance"],
+                "rr": th_signal["rr"],
+                "strategy": "TREND_HUNTER_REV",
+                "quality": q,
+                "grade": q["grade"],
+                "reason": _build_reason(th_signal, side, "TREND_HUNTER_REV"),
+                "valid": True,
+            })
+
+    # ─── V6_STRUCTURE_REV (معکوس‌شده) ───
+    if "V6_STRUCTURE_REV" in ENABLED_STRATEGIES:
+        v6_signal = detect_v6_signal(df_m5, df_m15)
+        if v6_signal:
+            v6_signal = _reverse_signal_dict(v6_signal, "direction")
+            side = v6_signal["direction"]
+            if side == "BUY":
+                sl_price = v6_signal["local_low"] - (0.5 * atr_)
+                sl_dist = price - sl_price
+                if 1.0 <= sl_dist <= 15.0:
+                    tp_dist = sl_dist * 1.5
+                    tp = round(price + tp_dist, 2)
+                    sl = round(sl_price, 2)
+                    rr = round(tp_dist / sl_dist, 2)
+                    if rr >= 1.5:
+                        q = _compute_quality(adx_, atr_, rsi_, side, "V6_STRUCTURE_REV")
+                        all_signals.append({
+                            **base,
+                            "signal_id": _make_signal_id("V6R", timestamp_id, side),
+                            "side": side,
+                            "entry": round(price, 2),
+                            "sl": sl,
+                            "tp": tp,
+                            "sl_distance": round(sl_dist, 2),
+                            "tp_distance": round(tp_dist, 2),
+                            "rr": rr,
+                            "strategy": "V6_STRUCTURE_REV",
+                            "quality": q,
+                            "grade": q["grade"],
+                            "reason": _build_reason(v6_signal, side, "V6_STRUCTURE_REV"),
+                            "valid": True,
+                        })
+            else:
+                sl_price = v6_signal["local_high"] + (0.5 * atr_)
+                sl_dist = sl_price - price
+                if 1.0 <= sl_dist <= 15.0:
+                    tp_dist = sl_dist * 1.5
+                    tp = round(price - tp_dist, 2)
+                    sl = round(sl_price, 2)
+                    rr = round(tp_dist / sl_dist, 2)
+                    if rr >= 1.5:
+                        q = _compute_quality(adx_, atr_, rsi_, side, "V6_STRUCTURE_REV")
+                        all_signals.append({
+                            **base,
+                            "signal_id": _make_signal_id("V6R", timestamp_id, side),
+                            "side": side,
+                            "entry": round(price, 2),
+                            "sl": sl,
+                            "tp": tp,
+                            "sl_distance": round(sl_dist, 2),
+                            "tp_distance": round(tp_dist, 2),
+                            "rr": rr,
+                            "strategy": "V6_STRUCTURE_REV",
+                            "quality": q,
+                            "grade": q["grade"],
+                            "reason": _build_reason(v6_signal, side, "V6_STRUCTURE_REV"),
+                            "valid": True,
+                        })
+
+    # ─── LIQ_SWEEP (عادی) ───
     if "LIQ_SWEEP" in ENABLED_STRATEGIES:
         liq_signal = detect_liquidity_sweep_signal(df_m5, df_m15)
         if liq_signal:
@@ -236,7 +353,7 @@ def evaluate_all_signals(df_m5, df_m15, df_dxy_m5=None, df_dxy_m15=None):
                 "valid": True,
             })
 
-    # ─── RANGE ───
+    # ─── RANGE (عادی) ───
     if "RANGE" in ENABLED_STRATEGIES:
         range_params = STRATEGY_PARAMS.get("RANGE", {})
         range_adx_max = 25
