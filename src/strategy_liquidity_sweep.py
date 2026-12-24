@@ -4,13 +4,12 @@ import numpy as np
 
 def detect_liquidity_sweep_signal(df_m5: pd.DataFrame, df_m15: pd.DataFrame) -> dict:
     """
-    استراتژی Liquidity Sweep (نسخه بهینه‌شده):
-    - سقف/کف سشن از کندل‌های قبل از کندل Sweep (نه شامل خودش)
-    - تأیید کندل برگشتی (Rejection candle)
-    - واگرایی واقعی RSI (مقایسه دو اکسترمم)
-    - هم‌جهتی با EMA200 در M15
-    - SL زیر سایه کندل Sweep (نه صرفاً session_low)
-    - R/R بهبود یافته (2.2)
+    استراتژی Liquidity Sweep (نسخه تسهیل‌شده):
+    - session_high/low از ۳۰ کندل قبل از Sweep
+    - تأیید کندل برگشتی
+    - واگرایی RSI اختیاری (فقط به عنوان تأیید اضافی)
+    - هم‌جهتی M15 حذف شد
+    - RSI آستانه ساده‌تر (BUY < 50, SELL > 50)
     """
     if len(df_m5) < 50 or len(df_m15) < 60:
         return None
@@ -28,46 +27,37 @@ def detect_liquidity_sweep_signal(df_m5: pd.DataFrame, df_m15: pd.DataFrame) -> 
 
     prev_high = float(prev_m5["high"])
     prev_low = float(prev_m5["low"])
-    prev_rsi = float(prev_m5["rsi"])
 
-    # ─── ۱. سقف/کف سشن از کندل‌های قبل از کندل Sweep (iloc[-22:-2]) ───
-    # یعنی ۲۰ کندل قبل از کندل قبلی، تا خود کندل Sweep در محاسبه نباشد
-    if len(closed_m5) < 22:
+    # سقف/کف سشن از ۳۰ کندل قبل از کندل Sweep
+    if len(closed_m5) < 32:
         return None
 
-    session_window = closed_m5.iloc[-22:-2]
+    session_window = closed_m5.iloc[-32:-2]
     session_high = float(session_window["high"].max())
     session_low = float(session_window["low"].min())
 
-    # ─── ۲. شکار نقدینگی واقعی (Sweep) ───
-    # سایه کندل قبلی از سقف/کف رد شده باشد ولی Close برگشته
+    # شکار نقدینگی
     is_bearish_sweep = (prev_high > session_high) and (price < session_high)
     is_bullish_sweep = (prev_low < session_low) and (price > session_low)
 
-    # ─── ۳. تأیید کندل برگشتی ───
+    # تأیید کندل برگشتی
     candle_range = high - low if (high - low) > 0 else 1e-9
     upper_wick = high - max(price, open_price)
     lower_wick = min(price, open_price) - low
 
-    # کندل نزولی با سایه بالایی بلند (برای SELL)
     bearish_rejection = (
         price < open_price
-        and upper_wick > 0.3 * candle_range
+        and upper_wick > 0.25 * candle_range
         and (high - price) > 0.5 * candle_range
     )
-    # کندل صعودی با سایه پایینی بلند (برای BUY)
     bullish_rejection = (
         price > open_price
-        and lower_wick > 0.3 * candle_range
+        and lower_wick > 0.25 * candle_range
         and (price - low) > 0.5 * candle_range
     )
 
-    # ─── ۴. واگرایی RSI واقعی ───
-    # مقایسه RSI کندل فعلی با RSI کندل قبلی و چند کندل قبل‌تر
-    # برای BUY: RSI کندل فعلی پایین‌تر از RSI قبلی نباشد (تأیید برگشت)
-    # برای SELL: RSI کندل فعلی بالاتر از RSI قبلی نباشد
+    # واگرایی RSI (اختیاری)
     def _check_divergence(direction: str) -> bool:
-        # پنجره ۲۰ کندلی
         recent_rsi = closed_m5["rsi"].tail(20).values
         recent_close = closed_m5["close"].tail(20).values
         if len(recent_rsi) < 10:
@@ -84,35 +74,24 @@ def detect_liquidity_sweep_signal(df_m5: pd.DataFrame, df_m15: pd.DataFrame) -> 
                 float(np.max(last_rsi)) > float(np.max(first_rsi))
                 and float(np.max(last_close)) < float(np.max(first_close))
             )
-        else:  # BUY
+        else:
             return (
                 float(np.min(last_rsi)) < float(np.min(first_rsi))
                 and float(np.min(last_close)) > float(np.min(first_close))
             )
 
-    # ─── ۵. هم‌جهتی با M15 (اختیاری) ───
-    m15_bullish = True
-    m15_bearish = True
-    if len(df_m15) >= 200:
-        from src.indicators import ema
-        ema200_m15 = float(ema(df_m15["close"], 200).iloc[-1])
-        price_m15 = float(df_m15["close"].iloc[-1])
-        m15_bullish = price_m15 > ema200_m15
-        m15_bearish = price_m15 < ema200_m15
-
-    # ─── ۶. منطق ورود BUY ───
+    # ─── BUY ───
     if (
         is_bullish_sweep
         and bullish_rejection
-        and rsi_ < 45  # RSI در ناحیه پایین (نه الزاماً زیر ۳۵)
-        and _check_divergence("BUY")
-        and m15_bullish
+        and rsi_ < 50
     ):
-        # SL زیر سایه کندل Sweep (کمی پایین‌تر از min(prev_low, session_low))
         sl_price = min(prev_low, session_low) - (0.3 * atr_)
         sl_dist = price - sl_price
         if 1.0 <= sl_dist <= 15.0:
             tp_dist = sl_dist * 2.2
+            # اگر واگرایی تایید کند، RR را کمی بهتر می‌کنیم
+            has_div = _check_divergence("BUY")
             return {
                 "pattern": "liquidity_sweep_buy",
                 "strategy": "LIQ_SWEEP",
@@ -123,21 +102,21 @@ def detect_liquidity_sweep_signal(df_m5: pd.DataFrame, df_m15: pd.DataFrame) -> 
                 "sl_distance": round(sl_dist, 2),
                 "tp_distance": round(tp_dist, 2),
                 "rr": round(tp_dist / sl_dist, 2),
-                "grade": "A",
+                "grade": "A" if has_div else "B",
+                "divergence": has_div,
             }
 
-    # ─── ۷. منطق ورود SELL ───
+    # ─── SELL ───
     if (
         is_bearish_sweep
         and bearish_rejection
-        and rsi_ > 55  # RSI در ناحیه بالا
-        and _check_divergence("SELL")
-        and m15_bearish
+        and rsi_ > 50
     ):
         sl_price = max(prev_high, session_high) + (0.3 * atr_)
         sl_dist = sl_price - price
         if 1.0 <= sl_dist <= 15.0:
             tp_dist = sl_dist * 2.2
+            has_div = _check_divergence("SELL")
             return {
                 "pattern": "liquidity_sweep_sell",
                 "strategy": "LIQ_SWEEP",
@@ -148,7 +127,8 @@ def detect_liquidity_sweep_signal(df_m5: pd.DataFrame, df_m15: pd.DataFrame) -> 
                 "sl_distance": round(sl_dist, 2),
                 "tp_distance": round(tp_dist, 2),
                 "rr": round(tp_dist / sl_dist, 2),
-                "grade": "A",
+                "grade": "A" if has_div else "B",
+                "divergence": has_div,
             }
 
     return None
