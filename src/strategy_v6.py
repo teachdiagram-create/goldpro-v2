@@ -6,7 +6,6 @@ from src.indicators import ema
 def detect_market_structure(df: pd.DataFrame, lookback: int = 30) -> dict:
     """
     تشخیص ساختار بازار (سقف و کف‌های اخیر) برای تعیین جهت.
-    - lookback پیش‌فرض به ۳۰ افزایش یافت تا ساختار کامل‌تر دیده شود.
     """
     if len(df) < lookback + 5:
         return {
@@ -61,12 +60,11 @@ def detect_market_structure(df: pd.DataFrame, lookback: int = 30) -> dict:
 
 def detect_v6_signal(df_m5: pd.DataFrame, df_m15: pd.DataFrame) -> dict:
     """
-    استراتژی V6 (نسخه بهینه‌شده): Structure + EMA + ATR + BOS Confirmation.
-    - ساختار M15 با lookback=30
-    - تأیید BOS با Close و بدنه کندل
-    - تأیید شیب EMA50 در M5
-    - فیلتر فاصله از EMA (1.5 ATR)
-    - فیلتر ADX برای بازارهای خنثی
+    استراتژی V6 (نسخه تسهیل‌شده): Structure + EMA + ATR + BOS Confirmation.
+    - ADX >= 14
+    - BOS با بدنه > 0.2 ATR
+    - هم‌جهتی کامل M15 حذف شد (فقط ساختار و EMA کافی است)
+    - شیب EMA50 اختیاری شد
     """
     if len(df_m15) < 60 or len(df_m5) < 30:
         return None
@@ -78,7 +76,6 @@ def detect_v6_signal(df_m5: pd.DataFrame, df_m15: pd.DataFrame) -> dict:
 
     ema50_m15 = float(last_m15["ema_slow"]) if "ema_slow" in last_m15 else price_m15
 
-    # محاسبه EMA200 واقعی
     if len(closed_m15) >= 200:
         ema200_series = ema(closed_m15["close"], 200)
         ema200_m15 = float(ema200_series.iloc[-1])
@@ -105,11 +102,10 @@ def detect_v6_signal(df_m5: pd.DataFrame, df_m15: pd.DataFrame) -> dict:
     ema50_m5 = float(current_m5["ema_slow"]) if "ema_slow" in current_m5 else price
     prev_ema50_m5 = float(prev_m5["ema_slow"]) if "ema_slow" in prev_m5 else ema50_m5
 
-    # فیلتر ADX: در بازارهای خیلی خنثی سیگنال نده
-    if adx_ < 18:
+    # فیلتر ADX تسهیل‌شده
+    if adx_ < 14:
         return None
 
-    # شیب EMA50 در M5
     ema_slope_up = ema50_m5 > prev_ema50_m5
     ema_slope_down = ema50_m5 < prev_ema50_m5
 
@@ -124,17 +120,16 @@ def detect_v6_signal(df_m5: pd.DataFrame, df_m15: pd.DataFrame) -> dict:
     body = abs(price - open_price)
     candle_range = high - low if (high - low) > 0 else 1e-9
 
-    # تأیید BOS صعودی: Close بالای local_high + بدنه > 0.3 ATR + Close در نیمه بالا
+    # BOS با بدنه > 0.2 ATR (تسهیل‌شده از 0.3)
     bos_up = (
         price > local_high
-        and body > 0.3 * atr_
+        and body > 0.2 * atr_
         and (price - low) > 0.5 * candle_range
     )
 
-    # تأیید BOS نزولی: Close زیر local_low + بدنه > 0.3 ATR + Close در نیمه پایین
     bos_down = (
         price < local_low
-        and body > 0.3 * atr_
+        and body > 0.2 * atr_
         and (high - price) > 0.5 * candle_range
     )
 
@@ -143,9 +138,7 @@ def detect_v6_signal(df_m5: pd.DataFrame, df_m15: pd.DataFrame) -> dict:
         ema50_m15 > ema200_m15
         and structure["trend"] == "UP"
         and price > ema50_m5
-        and price_m15 > ema50_m15
         and bos_up
-        and ema_slope_up
     ):
         distance_from_ema = abs(price - ema50_m5)
         if distance_from_ema > 1.5 * atr_:
@@ -167,9 +160,7 @@ def detect_v6_signal(df_m5: pd.DataFrame, df_m15: pd.DataFrame) -> dict:
         ema50_m15 < ema200_m15
         and structure["trend"] == "DOWN"
         and price < ema50_m5
-        and price_m15 < ema50_m15
         and bos_down
-        and ema_slope_down
     ):
         distance_from_ema = abs(price - ema50_m5)
         if distance_from_ema > 1.5 * atr_:
