@@ -18,10 +18,10 @@ from src.strategy_trend_hunter import detect_trend_hunter_signal
 from src.strategy_liquidity_sweep import detect_liquidity_sweep_signal
 from src.strategy_momentum import detect_momentum_signal
 
-# ─── استراتژی‌های فعال ───
+# ─── استراتژی‌های فعال (همه معکوس به جز RANGE) ───
 ENABLED_STRATEGIES = {
     "RANGE",
-    "LIQ_SWEEP",
+    "LIQ_SWEEP_REV",      # معکوس‌شده
     "TREND_HUNTER_REV",   # معکوس‌شده
     "V6_STRUCTURE_REV",   # معکوس‌شده
     # "TREND",            # غیرفعال
@@ -32,7 +32,7 @@ ENABLED_STRATEGIES = {
 STRATEGY_PRIORITY = {
     "TREND_HUNTER_REV": 1,
     "V6_STRUCTURE_REV": 2,
-    "LIQ_SWEEP": 3,
+    "LIQ_SWEEP_REV": 3,
     "RANGE": 4,
 }
 
@@ -84,7 +84,6 @@ def _reverse_signal_dict(signal: dict, side_key: str = "direction") -> dict:
         out["sl"] = new_sl
         out["tp"] = new_tp
         return out
-    # اگر entry/sl/tp نداشت، فقط جهت را عوض کن
     out = dict(signal)
     out[side_key] = new_side
     return out
@@ -111,6 +110,7 @@ def _compute_quality(
         "V6_STRUCTURE": 15,
         "V6_STRUCTURE_REV": 15,
         "LIQ_SWEEP": 15,
+        "LIQ_SWEEP_REV": 15,
         "RANGE": 15,
     }
     adx_min = adx_min_map.get(strategy, 20)
@@ -203,7 +203,7 @@ def _build_reason(setup: dict, side: str, strategy: str) -> str:
         return f"V6 Structure {side}: Trend {setup.get('structure_trend')}"
     elif strategy in ("TREND_HUNTER", "TREND_HUNTER_REV"):
         return f"Trend Hunter {side}: Strong trend + Pullback"
-    elif strategy == "LIQ_SWEEP":
+    elif strategy in ("LIQ_SWEEP", "LIQ_SWEEP_REV"):
         return f"Liquidity Sweep {side}: Session boundary + RSI divergence"
     elif strategy == "MOMENTUM":
         return f"Momentum {side}: EMA Cross + ATR filter"
@@ -247,7 +247,7 @@ def evaluate_all_signals(df_m5, df_m15, df_dxy_m5=None, df_dxy_m15=None):
 
     all_signals = []
 
-    # ─── TREND_HUNTER_REV (معکوس‌شده) ───
+    # ─── TREND_HUNTER_REV (معکوس) ───
     if "TREND_HUNTER_REV" in ENABLED_STRATEGIES:
         th_signal = detect_trend_hunter_signal(df_m5, df_m15)
         if th_signal:
@@ -271,7 +271,7 @@ def evaluate_all_signals(df_m5, df_m15, df_dxy_m5=None, df_dxy_m15=None):
                 "valid": True,
             })
 
-    # ─── V6_STRUCTURE_REV (معکوس‌شده) ───
+    # ─── V6_STRUCTURE_REV (معکوس) ───
     if "V6_STRUCTURE_REV" in ENABLED_STRATEGIES:
         v6_signal = detect_v6_signal(df_m5, df_m15)
         if v6_signal:
@@ -330,15 +330,16 @@ def evaluate_all_signals(df_m5, df_m15, df_dxy_m5=None, df_dxy_m15=None):
                             "valid": True,
                         })
 
-    # ─── LIQ_SWEEP (عادی) ───
-    if "LIQ_SWEEP" in ENABLED_STRATEGIES:
+    # ─── LIQ_SWEEP_REV (معکوس) ───
+    if "LIQ_SWEEP_REV" in ENABLED_STRATEGIES:
         liq_signal = detect_liquidity_sweep_signal(df_m5, df_m15)
         if liq_signal:
+            liq_signal = _reverse_signal_dict(liq_signal, "direction")
             side = liq_signal["direction"]
-            q = _compute_quality(adx_, atr_, rsi_, side, "LIQ_SWEEP", liq_signal.get("divergence", False))
+            q = _compute_quality(adx_, atr_, rsi_, side, "LIQ_SWEEP_REV", liq_signal.get("divergence", False))
             all_signals.append({
                 **base,
-                "signal_id": _make_signal_id("LIQ", timestamp_id, side),
+                "signal_id": _make_signal_id("LIQR", timestamp_id, side),
                 "side": side,
                 "entry": round(price, 2),
                 "sl": liq_signal["sl"],
@@ -346,10 +347,10 @@ def evaluate_all_signals(df_m5, df_m15, df_dxy_m5=None, df_dxy_m15=None):
                 "sl_distance": liq_signal["sl_distance"],
                 "tp_distance": liq_signal["tp_distance"],
                 "rr": liq_signal["rr"],
-                "strategy": "LIQ_SWEEP",
+                "strategy": "LIQ_SWEEP_REV",
                 "quality": q,
                 "grade": q["grade"],
-                "reason": _build_reason(liq_signal, side, "LIQ_SWEEP"),
+                "reason": _build_reason(liq_signal, side, "LIQ_SWEEP_REV"),
                 "valid": True,
             })
 
