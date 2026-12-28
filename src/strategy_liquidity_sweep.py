@@ -4,12 +4,12 @@ import numpy as np
 
 def detect_liquidity_sweep_signal(df_m5: pd.DataFrame, df_m15: pd.DataFrame) -> dict:
     """
-    استراتژی Liquidity Sweep (نسخه تسهیل‌شده):
+    استراتژی Liquidity Sweep (نسخه بهینه‌شده با SL منطقی):
     - session_high/low از ۳۰ کندل قبل از Sweep
     - تأیید کندل برگشتی
-    - واگرایی RSI اختیاری (فقط به عنوان تأیید اضافی)
-    - هم‌جهتی M15 حذف شد
-    - RSI آستانه ساده‌تر (BUY < 50, SELL > 50)
+    - واگرایی RSI اختیاری
+    - SL با بافر حداقل ۱ ATR یا ۳ دلار (جلوگیری از Stop Hunt)
+    - حداقل فاصله SL = ۳ دلار
     """
     if len(df_m5) < 50 or len(df_m15) < 60:
         return None
@@ -28,7 +28,6 @@ def detect_liquidity_sweep_signal(df_m5: pd.DataFrame, df_m15: pd.DataFrame) -> 
     prev_high = float(prev_m5["high"])
     prev_low = float(prev_m5["low"])
 
-    # سقف/کف سشن از ۳۰ کندل قبل از کندل Sweep
     if len(closed_m5) < 32:
         return None
 
@@ -36,11 +35,9 @@ def detect_liquidity_sweep_signal(df_m5: pd.DataFrame, df_m15: pd.DataFrame) -> 
     session_high = float(session_window["high"].max())
     session_low = float(session_window["low"].min())
 
-    # شکار نقدینگی
     is_bearish_sweep = (prev_high > session_high) and (price < session_high)
     is_bullish_sweep = (prev_low < session_low) and (price > session_low)
 
-    # تأیید کندل برگشتی
     candle_range = high - low if (high - low) > 0 else 1e-9
     upper_wick = high - max(price, open_price)
     lower_wick = min(price, open_price) - low
@@ -56,7 +53,6 @@ def detect_liquidity_sweep_signal(df_m5: pd.DataFrame, df_m15: pd.DataFrame) -> 
         and (price - low) > 0.5 * candle_range
     )
 
-    # واگرایی RSI (اختیاری)
     def _check_divergence(direction: str) -> bool:
         recent_rsi = closed_m5["rsi"].tail(20).values
         recent_close = closed_m5["close"].tail(20).values
@@ -80,17 +76,15 @@ def detect_liquidity_sweep_signal(df_m5: pd.DataFrame, df_m15: pd.DataFrame) -> 
                 and float(np.min(last_close)) > float(np.min(first_close))
             )
 
+    # 🔧 بافر SL جدید: حداقل ۱ ATR یا ۳ دلار
+    sl_buffer = max(1.0 * atr_, 3.0)
+
     # ─── BUY ───
-    if (
-        is_bullish_sweep
-        and bullish_rejection
-        and rsi_ < 50
-    ):
-        sl_price = min(prev_low, session_low) - (0.3 * atr_)
+    if is_bullish_sweep and bullish_rejection and rsi_ < 50:
+        sl_price = min(prev_low, session_low) - sl_buffer
         sl_dist = price - sl_price
-        if 1.0 <= sl_dist <= 15.0:
+        if 3.0 <= sl_dist <= 15.0:
             tp_dist = sl_dist * 2.2
-            # اگر واگرایی تایید کند، RR را کمی بهتر می‌کنیم
             has_div = _check_divergence("BUY")
             return {
                 "pattern": "liquidity_sweep_buy",
@@ -107,14 +101,10 @@ def detect_liquidity_sweep_signal(df_m5: pd.DataFrame, df_m15: pd.DataFrame) -> 
             }
 
     # ─── SELL ───
-    if (
-        is_bearish_sweep
-        and bearish_rejection
-        and rsi_ > 50
-    ):
-        sl_price = max(prev_high, session_high) + (0.3 * atr_)
+    if is_bearish_sweep and bearish_rejection and rsi_ > 50:
+        sl_price = max(prev_high, session_high) + sl_buffer
         sl_dist = sl_price - price
-        if 1.0 <= sl_dist <= 15.0:
+        if 3.0 <= sl_dist <= 15.0:
             tp_dist = sl_dist * 2.2
             has_div = _check_divergence("SELL")
             return {
