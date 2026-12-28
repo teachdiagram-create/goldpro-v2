@@ -18,15 +18,11 @@ from src.strategy_trend_hunter import detect_trend_hunter_signal
 from src.strategy_liquidity_sweep import detect_liquidity_sweep_signal
 from src.strategy_momentum import detect_momentum_signal
 
-# ─── استراتژی‌های فعال (همه معکوس به جز RANGE) ───
 ENABLED_STRATEGIES = {
     "RANGE",
-    "LIQ_SWEEP_REV",      # معکوس‌شده
-    "TREND_HUNTER_REV",   # معکوس‌شده
-    "V6_STRUCTURE_REV",   # معکوس‌شده
-    # "TREND",            # غیرفعال
-    # "MOMENTUM",         # غیرفعال
-    # "NY_BREAKOUT",      # غیرفعال
+    "LIQ_SWEEP_REV",
+    "TREND_HUNTER_REV",
+    "V6_STRUCTURE_REV",
 }
 
 STRATEGY_PRIORITY = {
@@ -61,7 +57,6 @@ def _make_signal_id(prefix: str, timestamp_id: str, side: str) -> str:
 
 
 def _reverse_signal_dict(signal: dict, side_key: str = "direction") -> dict:
-    """معکوس کردن جهت سیگنال و جابجایی SL/TP به صورت متقارن"""
     if not signal:
         return None
     orig_side = signal.get(side_key, signal.get("side"))
@@ -89,14 +84,7 @@ def _reverse_signal_dict(signal: dict, side_key: str = "direction") -> dict:
     return out
 
 
-def _compute_quality(
-    adx_val: float,
-    atr_val: float,
-    rsi_val: float,
-    side: str,
-    strategy: str,
-    divergence: bool = False,
-) -> dict:
+def _compute_quality(adx_val, atr_val, rsi_val, side, strategy, divergence=False):
     score = 50
     flags = []
     warnings = []
@@ -104,13 +92,13 @@ def _compute_quality(
     adx_min_map = {
         "TREND": 22,
         "MOMENTUM": 20,
-        "TREND_HUNTER": 25,
-        "TREND_HUNTER_REV": 25,
+        "TREND_HUNTER": 22,
+        "TREND_HUNTER_REV": 22,
         "NY_BREAKOUT": 20,
-        "V6_STRUCTURE": 15,
-        "V6_STRUCTURE_REV": 15,
-        "LIQ_SWEEP": 15,
-        "LIQ_SWEEP_REV": 15,
+        "V6_STRUCTURE": 12,
+        "V6_STRUCTURE_REV": 12,
+        "LIQ_SWEEP": 12,
+        "LIQ_SWEEP_REV": 12,
         "RANGE": 15,
     }
     adx_min = adx_min_map.get(strategy, 20)
@@ -189,7 +177,7 @@ def _compute_quality(
     return {"score": score, "grade": grade, "flags": flags, "warnings": warnings}
 
 
-def _build_reason(setup: dict, side: str, strategy: str) -> str:
+def _build_reason(setup, side, strategy):
     if strategy == "RANGE":
         if side == "SELL":
             return f"RSI double top: {setup.get('peak1_value')} -> {setup.get('peak2_value')}"
@@ -247,7 +235,6 @@ def evaluate_all_signals(df_m5, df_m15, df_dxy_m5=None, df_dxy_m15=None):
 
     all_signals = []
 
-    # ─── TREND_HUNTER_REV (معکوس) ───
     if "TREND_HUNTER_REV" in ENABLED_STRATEGIES:
         th_signal = detect_trend_hunter_signal(df_m5, df_m15)
         if th_signal:
@@ -271,7 +258,6 @@ def evaluate_all_signals(df_m5, df_m15, df_dxy_m5=None, df_dxy_m15=None):
                 "valid": True,
             })
 
-    # ─── V6_STRUCTURE_REV (معکوس) ───
     if "V6_STRUCTURE_REV" in ENABLED_STRATEGIES:
         v6_signal = detect_v6_signal(df_m5, df_m15)
         if v6_signal:
@@ -330,7 +316,6 @@ def evaluate_all_signals(df_m5, df_m15, df_dxy_m5=None, df_dxy_m15=None):
                             "valid": True,
                         })
 
-    # ─── LIQ_SWEEP_REV (معکوس) ───
     if "LIQ_SWEEP_REV" in ENABLED_STRATEGIES:
         liq_signal = detect_liquidity_sweep_signal(df_m5, df_m15)
         if liq_signal:
@@ -354,10 +339,10 @@ def evaluate_all_signals(df_m5, df_m15, df_dxy_m5=None, df_dxy_m15=None):
                 "valid": True,
             })
 
-    # ─── RANGE (عادی) ───
     if "RANGE" in ENABLED_STRATEGIES:
         range_params = STRATEGY_PARAMS.get("RANGE", {})
-        range_adx_max = 25
+        # 🔧 adx_max از ۲۵ به ۳۰ افزایش یافت
+        range_adx_max = 30
         if adx_ < range_adx_max:
             sell_setup = detect_double_top_sell(rsi_series_m5, df=closed_m5)
             if sell_setup:
@@ -413,10 +398,8 @@ def evaluate_all_signals(df_m5, df_m15, df_dxy_m5=None, df_dxy_m15=None):
                         "valid": True,
                     })
 
-    # فیلتر بر اساس ALLOWED_GRADES
     filtered_signals = [s for s in all_signals if s.get("grade") in ALLOWED_GRADES]
 
-    # مرتب‌سازی بر اساس اولویت استراتژی و سپس گرید
     filtered_signals.sort(
         key=lambda s: (
             STRATEGY_PRIORITY.get(s["strategy"], 99),
