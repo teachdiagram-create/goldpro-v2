@@ -3,12 +3,10 @@ import pandas as pd
 
 def detect_trend_hunter_signal(df_m5: pd.DataFrame, df_m15: pd.DataFrame) -> dict:
     """
-    استراتژی Trend Hunter (نسخه بهینه‌شده):
-    - ADX > 25 و در حال افزایش
-    - هم‌جهتی M5/M15 (EMA200)
-    - پولبک سخت‌گیرانه‌تر (0.3 تا 1.2 ATR)
-    - تأیید کندل (بدنه و موقعیت Close)
-    - R/R بهبود یافته (2.2)
+    استراتژی Trend Hunter (نسخه تسهیل‌شده):
+    - ADX > 22 و در حال افزایش
+    - بدنه > 0.35 ATR
+    - پولبک 0.3 تا 1.2 ATR
     """
     if len(df_m15) < 60 or len(df_m5) < 30:
         return None
@@ -44,19 +42,17 @@ def detect_trend_hunter_signal(df_m5: pd.DataFrame, df_m15: pd.DataFrame) -> dic
     prev_bullish = prev_close > prev_open
     prev_bearish = prev_close < prev_open
 
-    # ADX بالای 25 و در حال افزایش
-    adx_ok = adx_m15 > 25 and adx_m15 > prev_adx_m15
+    # 🔧 ADX از ۲۵ به ۲۲ کاهش یافت
+    adx_ok = adx_m15 > 22 and adx_m15 > prev_adx_m15
 
-    # ─── SELL ───
     if adx_ok and price_m15 < ema200_m15:
         distance_to_ema20 = abs(prev_close - float(prev_m5["ema_fast"]))
-
         is_bearish = price < open_price
         body_size = abs(open_price - price)
         close_in_lower_half = (price - low) < 0.5 * (high - low)
-
         pullback_ok = 0.3 * atr_ < distance_to_ema20 < 1.2 * atr_
-        momentum_ok = body_size > 0.45 * atr_ and (body_size > prev_body or prev_bearish)
+        # 🔧 بدنه از 0.45 به 0.35 کاهش یافت
+        momentum_ok = body_size > 0.35 * atr_ and (body_size > prev_body or prev_bearish)
         m5_below_ema = price < ema20_m5
 
         if is_bearish and close_in_lower_half and pullback_ok and momentum_ok and m5_below_ema:
@@ -64,32 +60,26 @@ def detect_trend_hunter_signal(df_m5: pd.DataFrame, df_m15: pd.DataFrame) -> dic
             sl_dist = sl_price - price
             if 1.0 <= sl_dist <= 15.0:
                 tp_dist = sl_dist * 2.2
-                tp = round(price - tp_dist, 2)
-                sl = round(sl_price, 2)
-
                 return {
                     "pattern": "trend_hunter_sell",
                     "strategy": "TREND_HUNTER",
                     "direction": "SELL",
                     "entry": round(price, 2),
-                    "sl": sl,
-                    "tp": tp,
+                    "sl": round(sl_price, 2),
+                    "tp": round(price - tp_dist, 2),
                     "sl_distance": round(sl_dist, 2),
                     "tp_distance": round(tp_dist, 2),
                     "rr": round(tp_dist / sl_dist, 2),
                     "grade": "A",
                 }
 
-    # ─── BUY ───
     if adx_ok and price_m15 > ema200_m15:
         distance_to_ema20 = abs(prev_close - float(prev_m5["ema_fast"]))
-
         is_bullish = price > open_price
         body_size = abs(price - open_price)
         close_in_upper_half = (high - price) < 0.5 * (high - low)
-
         pullback_ok = 0.3 * atr_ < distance_to_ema20 < 1.2 * atr_
-        momentum_ok = body_size > 0.45 * atr_ and (body_size > prev_body or prev_bullish)
+        momentum_ok = body_size > 0.35 * atr_ and (body_size > prev_body or prev_bullish)
         m5_above_ema = price > ema20_m5
 
         if is_bullish and close_in_upper_half and pullback_ok and momentum_ok and m5_above_ema:
@@ -97,16 +87,13 @@ def detect_trend_hunter_signal(df_m5: pd.DataFrame, df_m15: pd.DataFrame) -> dic
             sl_dist = price - sl_price
             if 1.0 <= sl_dist <= 15.0:
                 tp_dist = sl_dist * 2.2
-                tp = round(price + tp_dist, 2)
-                sl = round(sl_price, 2)
-
                 return {
                     "pattern": "trend_hunter_buy",
                     "strategy": "TREND_HUNTER",
                     "direction": "BUY",
                     "entry": round(price, 2),
-                    "sl": sl,
-                    "tp": tp,
+                    "sl": round(sl_price, 2),
+                    "tp": round(price + tp_dist, 2),
                     "sl_distance": round(sl_dist, 2),
                     "tp_distance": round(tp_dist, 2),
                     "rr": round(tp_dist / sl_dist, 2),
