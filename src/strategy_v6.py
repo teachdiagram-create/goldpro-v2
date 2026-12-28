@@ -4,17 +4,9 @@ from src.indicators import ema
 
 
 def detect_market_structure(df: pd.DataFrame, lookback: int = 30) -> dict:
-    """
-    تشخیص ساختار بازار (سقف و کف‌های اخیر) برای تعیین جهت.
-    """
     if len(df) < lookback + 5:
-        return {
-            "trend": "NONE",
-            "last_swing_high": None,
-            "last_swing_low": None,
-            "prev_swing_high": None,
-            "prev_swing_low": None,
-        }
+        return {"trend": "NONE", "last_swing_high": None, "last_swing_low": None,
+                "prev_swing_high": None, "prev_swing_low": None}
 
     recent = df.tail(lookback)
     highs = recent["high"].values
@@ -29,13 +21,8 @@ def detect_market_structure(df: pd.DataFrame, lookback: int = 30) -> dict:
             swing_lows.append((i, lows[i]))
 
     if len(swing_highs) < 2 or len(swing_lows) < 2:
-        return {
-            "trend": "NONE",
-            "last_swing_high": None,
-            "last_swing_low": None,
-            "prev_swing_high": None,
-            "prev_swing_low": None,
-        }
+        return {"trend": "NONE", "last_swing_high": None, "last_swing_low": None,
+                "prev_swing_high": None, "prev_swing_low": None}
 
     last_high = swing_highs[-1][1]
     prev_high = swing_highs[-2][1]
@@ -60,20 +47,17 @@ def detect_market_structure(df: pd.DataFrame, lookback: int = 30) -> dict:
 
 def detect_v6_signal(df_m5: pd.DataFrame, df_m15: pd.DataFrame) -> dict:
     """
-    استراتژی V6 (نسخه تسهیل‌شده): Structure + EMA + ATR + BOS Confirmation.
-    - ADX >= 14
-    - BOS با بدنه > 0.2 ATR
-    - هم‌جهتی کامل M15 حذف شد (فقط ساختار و EMA کافی است)
-    - شیب EMA50 اختیاری شد
+    استراتژی V6 (نسخه تسهیل‌شده):
+    - ADX >= 12
+    - BOS با بدنه > 0.15 ATR
+    - ساختار با lookback=30
     """
     if len(df_m15) < 60 or len(df_m5) < 30:
         return None
 
-    # ─── ۱. فیلتر جهت در M15 ───
     closed_m15 = df_m15.iloc[:-1]
     last_m15 = closed_m15.iloc[-1]
     price_m15 = float(last_m15["close"])
-
     ema50_m15 = float(last_m15["ema_slow"]) if "ema_slow" in last_m15 else price_m15
 
     if len(closed_m15) >= 200:
@@ -87,7 +71,6 @@ def detect_v6_signal(df_m5: pd.DataFrame, df_m15: pd.DataFrame) -> dict:
 
     structure = detect_market_structure(closed_m15, lookback=30)
 
-    # ─── ۲. فیلتر جهت و ADX در M5 ───
     closed_m5 = df_m5.iloc[:-1]
     current_m5 = closed_m5.iloc[-1]
     prev_m5 = closed_m5.iloc[-2]
@@ -102,14 +85,13 @@ def detect_v6_signal(df_m5: pd.DataFrame, df_m15: pd.DataFrame) -> dict:
     ema50_m5 = float(current_m5["ema_slow"]) if "ema_slow" in current_m5 else price
     prev_ema50_m5 = float(prev_m5["ema_slow"]) if "ema_slow" in prev_m5 else ema50_m5
 
-    # فیلتر ADX تسهیل‌شده
-    if adx_ < 14:
+    # 🔧 ADX از ۱۴ به ۱۲ کاهش یافت
+    if adx_ < 12:
         return None
 
     ema_slope_up = ema50_m5 > prev_ema50_m5
     ema_slope_down = ema50_m5 < prev_ema50_m5
 
-    # ─── ۳. تشخیص BOS در M5 ───
     if len(closed_m5) >= 11:
         previous_candles = closed_m5.iloc[-11:-1]
         local_high = float(max(previous_candles["high"].values))
@@ -120,20 +102,18 @@ def detect_v6_signal(df_m5: pd.DataFrame, df_m15: pd.DataFrame) -> dict:
     body = abs(price - open_price)
     candle_range = high - low if (high - low) > 0 else 1e-9
 
-    # BOS با بدنه > 0.2 ATR (تسهیل‌شده از 0.3)
+    # 🔧 بدنه BOS از 0.2 به 0.15 ATR کاهش یافت
     bos_up = (
         price > local_high
-        and body > 0.2 * atr_
+        and body > 0.15 * atr_
         and (price - low) > 0.5 * candle_range
     )
-
     bos_down = (
         price < local_low
-        and body > 0.2 * atr_
+        and body > 0.15 * atr_
         and (high - price) > 0.5 * candle_range
     )
 
-    # ─── ۴. تصمیم‌گیری BUY ───
     if (
         ema50_m15 > ema200_m15
         and structure["trend"] == "UP"
@@ -155,7 +135,6 @@ def detect_v6_signal(df_m5: pd.DataFrame, df_m15: pd.DataFrame) -> dict:
             "local_low": round(local_low, 2),
         }
 
-    # ─── ۵. تصمیم‌گیری SELL ───
     if (
         ema50_m15 < ema200_m15
         and structure["trend"] == "DOWN"
